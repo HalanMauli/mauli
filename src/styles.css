@@ -319,6 +319,7 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .notification-category--task { color: #9a5c35; }
 .notification-category--event { color: #5a7396; }
 .notification-category--shopping { color: #668350; }
+.notification-category--invitation { color: #9a5c35; }
 .notification-approval-section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .notification-count { position: absolute; top: 1px; right: 1px; min-width: 17px; height: 17px; display: grid; place-items: center; padding: 0 4px; border: 2px solid var(--canvas); border-radius: 999px; background: #bf5961; color: #fff; font-size: 9px; font-weight: 800; line-height: 1; }
 .top-profile-popover { top: calc(100% + 10px); right: 0; bottom: auto; left: auto; margin: 0; }
@@ -350,6 +351,15 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .month-calendar__event { overflow: hidden; padding: 2px 4px; border-radius: 4px; background: #e6f3f8; color: #31596d; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .month-calendar__more { color: var(--muted); font-size: 10px; }
 .calendar-details { margin-bottom: 16px; }
+.family-event-invitations { display: grid; gap: 14px; margin-bottom: 16px; }
+.family-event-invitations__lists { display: grid; gap: 14px; }
+.family-event-invitation-form { max-width: 700px; }
+.family-event-invitation-row { align-items: flex-start; }
+.family-event-invitation-row .managed-copy small { line-height: 1.5; }
+.event-invitation-status { align-self: center; padding: 5px 8px; border-radius: 999px; background: #f0f3f5; color: #586771; font-size: 11px; font-weight: 700; }
+.event-invitation-status--approved { background: #e7f4eb; color: #3e7350; }
+.event-invitation-status--rejected { background: #faeded; color: #984b4b; }
+.event-invitation-empty { margin: 0; }
 .managed-row { display: flex; min-height: 68px; align-items: center; gap: 13px; border-top: 1px solid #eceff1; }
 .managed-date { display: grid; min-width: 106px; gap: 4px; color: #4e5961; font-size: 12px; }
 .managed-date span { color: var(--muted); }
@@ -705,6 +715,20 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .shopping-side-stack { display: grid; gap: 16px; align-content: start; }
 .shopping-new-list { max-width: 520px; }
 .shopping-history { margin-top: 18px; }
+.shopping-list-choices { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+.shopping-list-choice { display: grid; min-width: 160px; gap: 4px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); text-align: left; cursor: pointer; }
+.shopping-list-choice small { margin: 0; color: var(--muted); }
+.shopping-list-choice--active { border-color: var(--accent-strong, #4d9bd1); background: #eff8fe; box-shadow: 0 0 0 2px #dceffa; }
+.shopping-list-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 16px; padding: 16px; }
+.shopping-list-heading h2 { margin: 6px 0; }
+.shopping-list-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.shopping-item-edit { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.shopping-item-edit label { display: grid; gap: 5px; }
+.shopping-item-edit > div { display: flex; align-items: center; gap: 12px; }
+.shopping-managed-row { flex-wrap: wrap; }
+.recurring-expenses-columns { grid-template-columns: minmax(0, 1.4fr) minmax(300px, .7fr); margin-top: 18px; }
+@media (max-width: 950px) { .recurring-expenses-columns { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .shopping-list-heading { align-items: flex-start; flex-direction: column; } .shopping-item-edit { grid-template-columns: 1fr; } }
 @media (max-width: 950px) { .finance-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .finance-content-columns { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .finance-summary-grid { grid-template-columns: 1fr 1fr; gap: 8px; } .finance-summary-card { padding: 13px; } .finance-summary-card strong { font-size: 19px; } .finance-expense-list .managed-row { align-items: flex-start; flex-wrap: wrap; } .month-calendar { padding: 12px 8px; } .month-calendar__day { min-height: 64px; padding: 4px 3px; } .month-calendar__event { font-size: 8px; padding: 2px; } .month-calendar__number { font-size: 11px; } .month-calendar__more { font-size: 8px; } .month-calendar__toolbar h2 { font-size: 18px; } .month-calendar__controls { gap: 4px; } .month-calendar__controls .secondary-button { padding: 6px 8px; } .month-calendar__controls .icon-button { width: 32px; height: 32px; } .finance-filters { flex-direction: column; } .finance-period-filter { grid-template-columns: 1fr; } }
 .board-form input[type="file"] { max-width: 100%; font: inherit; }
@@ -732,3 +756,4 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .approval-actions { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
 .approval-actions .primary-button { width: auto; min-height: 38px; padding: 8px 13px; }
 .approval-actions .text-button { margin: 0; }
+
