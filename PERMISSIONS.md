@@ -71,6 +71,7 @@ Prístup k príjmom nesmie vyplývať automaticky z administrátorskej roly.
 ## Nástenka a odpočítavanie
 
 - Čítanie a zobrazovanie nástenky vyžaduje `dashboard.read`; záznamy sa zobrazujú všetkým členom s týmto oprávnením. Zoznam adresátov je označenie určenia odkazu, nie samostatná hranica prístupu.
+- Adresátov možno vybrať jednotlivo alebo podľa skupiny/roly; skupina v formulári rozbalí svojich aktuálnych aktívnych členov na konkrétne ID členov. Skupina tak sama osebe nemení viditeľnosť odkazu.
 - Pridanie odkazu vyžaduje `dashboard.create`, úprava textu a miniatúry `dashboard.update`, odstránenie odkazu `dashboard.delete`.
 - Súkromné miniatúry kontrolujú rovnaké rodinné oprávnenie aj v Storage. Nahratie a vymazanie miniatúry povoľuje `dashboard.update` (pri vymazaní odkazu aj `dashboard.delete`); verejné URL sa nevytvárajú.
 - Výber udalostí na dashboarde je osobný pre prihláseného člena. Vyžaduje `dashboard.update` a `calendar.read`; RLS nedovolí čítať ani meniť výber iného používateľa.

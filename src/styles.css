@@ -618,6 +618,12 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .board-form fieldset { display: flex; flex-wrap: wrap; gap: 8px 14px; border: 1px solid var(--line, #dceaf2); border-radius: 12px; padding: 10px 12px; }
 .board-form legend { padding: 0 5px; }
 .recipient-option { display: inline-flex !important; align-items: center; gap: 8px !important; }
+.recipient-picker { display: grid; gap: 12px; }
+.recipient-group-list, .recipient-member-list { display: grid; gap: 7px; }
+.recipient-group-list > strong, .recipient-member-list > strong { color: var(--muted, #607482); font-size: .9rem; }
+.recipient-group-option { width: 100%; padding: 8px 10px; border-radius: 10px; background: #f2faff; }
+.recipient-group-option > span { display: grid; gap: 2px; }
+.recipient-group-option small { color: var(--muted, #607482); }
 .board-form input[type="file"] { max-width: 100%; font: inherit; }
 .board-form label small { color: var(--muted, #607482); }
 .thumbnail-list li, .countdown-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line, #dceaf2); }

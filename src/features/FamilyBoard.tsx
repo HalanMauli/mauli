@@ -3,6 +3,7 @@ import { useCloudSession } from '../components/CloudGate'
 
 type EventItem = { id: string; title: string; startsAt: string }
 type Member = { id: string; displayName: string }
+type MemberGroup = { id: string; name: string; memberIds: string[] }
 type Post = { id: string; family_id?: string; title: string; body: string; created_by: string; created_at: string; updated_at?: string; image_file_id: string | null; recipients: string[]; imageUrl?: string }
 type FileRow = { id: string; object_path: string; size_bytes: number; created_at: string }
 const bucket = 'family-private'
@@ -91,6 +92,8 @@ export default function FamilyBoard() {
   const cloud = useCloudSession()
   const [posts, setPosts] = useState<Post[]>([])
   const [members, setMembers] = useState<Member[]>([])
+  const [groups, setGroups] = useState<MemberGroup[]>([])
+  const [selectedRecipients, setSelectedRecipients] = useState<string[]>([])
   const [files, setFiles] = useState<FileRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -101,14 +104,16 @@ export default function FamilyBoard() {
     setLoading(true); setError('')
     if (!cloud) {
       const local = readLocalPosts()
-      setPosts(local); setMembers([{ id: 'demo-matej', displayName: 'Správca domácnosti' }, { id: 'demo-rodina', displayName: 'Člen rodiny' }]); setFiles([]); setLoading(false); return
+      const demoMembers = [{ id: 'demo-matej', displayName: 'Ukážkový člen 1' }, { id: 'demo-rodina', displayName: 'Ukážkový člen 2' }]
+      setPosts(local); setMembers(demoMembers); setGroups([{ id: 'demo-family', name: 'Celá domácnosť', memberIds: demoMembers.map((member) => member.id) }]); setFiles([]); setLoading(false); return
     }
-    const [{ data: rows, error: postsError }, { data: fileRows, error: filesError }, roster] = await Promise.all([
+    const [{ data: rows, error: postsError }, { data: fileRows, error: filesError }, roster, groupRows] = await Promise.all([
       cloud.client.from('family_board_posts').select('id,title,body,created_by,created_at,updated_at,image_file_id,family_board_recipients(member_id)').eq('family_id', cloud.family.id).order('created_at', { ascending: false }),
       cloud.client.from('stored_files').select('id,object_path,size_bytes,created_at').eq('family_id', cloud.family.id).eq('module_key', 'dashboard').eq('purpose', 'family_board_thumbnail').order('created_at', { ascending: false }),
       cloud.client.rpc('get_board_family_members', { p_family_id: cloud.family.id }),
+      cloud.client.rpc('get_board_family_groups', { p_family_id: cloud.family.id }),
     ])
-    if (postsError || filesError || roster.error) { setError('Nástenku sa nepodarilo načítať. Skontroluj migráciu a oprávnenia.'); setLoading(false); return }
+    if (postsError || filesError || roster.error || groupRows.error) { setError('Nástenku sa nepodarilo načítať. Skontroluj migráciu a oprávnenia.'); setLoading(false); return }
     const fileMap = new Map((fileRows ?? []).map((file) => [file.id, file as FileRow]))
     const signed = await Promise.all((rows ?? []).map(async (row) => {
       const imageFile = row.image_file_id ? fileMap.get(row.image_file_id) : undefined
@@ -116,7 +121,10 @@ export default function FamilyBoard() {
       const { data } = await cloud.client.storage.from(bucket).createSignedUrl(imageFile.object_path, 3600)
       return { ...row, recipients: (row.family_board_recipients ?? []).map((item: { member_id: string }) => item.member_id), imageUrl: data?.signedUrl } as Post
     }))
-    setPosts(signed); setFiles((fileRows ?? []) as FileRow[]); setMembers((roster.data ?? []).map((member: { member_id: string; display_name: string }) => ({ id: member.member_id, displayName: member.display_name }))); setLoading(false)
+    setPosts(signed); setFiles((fileRows ?? []) as FileRow[])
+    setMembers((roster.data ?? []).map((member: { member_id: string; display_name: string }) => ({ id: member.member_id, displayName: member.display_name })))
+    setGroups((groupRows.data ?? []).map((group: { group_id: string; group_name: string; member_ids: string[] }) => ({ id: group.group_id, name: group.group_name, memberIds: group.member_ids })))
+    setLoading(false)
   }, [cloud?.family.id, cloud?.user.id])
 
   useEffect(() => { void load() }, [load])
@@ -136,7 +144,7 @@ export default function FamilyBoard() {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form)
     const title = String(data.get('title') ?? '').trim(); const body = String(data.get('body') ?? '').trim()
-    const recipients = data.getAll('recipients').map(String).filter((id) => memberNames.has(id))
+    const recipients = selectedRecipients.filter((id) => memberNames.has(id))
     const image = data.get('image'); const imageFile = image instanceof File && image.size ? image : null
     if (!title || !body) return
     setBusy(true); setError('')
@@ -164,7 +172,7 @@ export default function FamilyBoard() {
         }
         await load()
       }
-      form.reset(); setEditing(null)
+      form.reset(); setEditing(null); setSelectedRecipients([])
     } catch (reason) { setError(reason instanceof Error ? `Záznam sa nepodarilo uložiť: ${reason.message}` : 'Záznam sa nepodarilo uložiť.') }
     finally { setBusy(false) }
   }
@@ -199,6 +207,13 @@ export default function FamilyBoard() {
     finally { setBusy(false) }
   }
 
+  const toggleMemberRecipient = (id: string) => setSelectedRecipients((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id])
+  const toggleGroupRecipients = (group: MemberGroup) => setSelectedRecipients((current) => {
+    const ids = group.memberIds.filter((id) => memberNames.has(id))
+    if (ids.length && ids.every((id) => current.includes(id))) return current.filter((id) => !ids.includes(id))
+    return [...new Set([...current, ...ids])]
+  })
+
   return <>
     <section className="page-title"><div><p className="date-label">RODINNÝ PRIESTOR</p><h1>Nástenka</h1><p className="welcome-copy">Odkazy a malé pozdravy pre celú rodinu. Uvidia ich členovia s prístupom k dashboardu.</p></div></section>
     <div className="board-layout">
@@ -207,18 +222,21 @@ export default function FamilyBoard() {
         {loading ? <p className="empty-note">Načítavam nástenku…</p> : posts.length ? <ul className="board-list">{posts.map((post) => <li className="board-post" key={post.id}>
           {post.imageUrl && <a className="board-post__image" href={post.imageUrl} target="_blank" rel="noreferrer"><img src={post.imageUrl} alt={`Miniatúra: ${post.title}`} /></a>}
           <div className="board-post__content"><div className="board-post__meta"><strong>{memberNames.get(post.created_by) ?? 'Člen rodiny'}</strong><time>{displayDate(post.created_at)}{post.updated_at && post.updated_at !== post.created_at ? ' · upravené' : ''}</time></div><h3>{post.title}</h3><p>{post.body}</p><small>Pre: {post.recipients.length ? post.recipients.map((id) => memberNames.get(id) ?? 'Člen rodiny').join(', ') : 'všetkých členov rodiny'}</small></div>
-          <div className="board-post__actions"><button className="text-button" type="button" onClick={() => setEditing(post)}>Upraviť</button><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void deletePost(post)}>Vymazať</button></div>
+          <div className="board-post__actions"><button className="text-button" type="button" onClick={() => { setEditing(post); setSelectedRecipients(post.recipients) }}>Upraviť</button><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void deletePost(post)}>Vymazať</button></div>
         </li>)}</ul> : <p className="empty-note">Zatiaľ tu nie je odkaz. Pridaj prvý pozdrav alebo poznámku.</p>}
       </section>
       <form className="card form-card board-form" onSubmit={(event) => void submit(event)}>
         <h2>{editing ? 'Upraviť odkaz' : 'Nový odkaz'}</h2><p className="card-subtitle">Môžeš vybrať viacerých adresátov a pridať malú fotku.</p>
         <label>Nadpis<input key={`title-${editing?.id ?? 'new'}`} name="title" defaultValue={editing?.title ?? ''} maxLength={100} placeholder="Napríklad Dobré ráno" required /></label>
         <label>Odkaz<textarea key={`body-${editing?.id ?? 'new'}`} name="body" defaultValue={editing?.body ?? ''} maxLength={1200} rows={4} placeholder="Čo chceš rodine povedať?" required /></label>
-        <fieldset key={editing?.id ?? 'new'}><legend>Komu je určený?</legend>{members.map((member) => <label className="recipient-option" key={member.id}><input type="checkbox" name="recipients" value={member.id} defaultChecked={editing?.recipients.includes(member.id) ?? false} />{member.displayName}</label>)}</fieldset>
+        <fieldset className="recipient-picker"><legend>Komu je určený?</legend>
+          {groups.length > 0 && <div className="recipient-group-list"><strong>Skupiny</strong>{groups.map((group) => { const ids = group.memberIds.filter((id) => memberNames.has(id)); const checked = ids.length > 0 && ids.every((id) => selectedRecipients.includes(id)); return <label className="recipient-option recipient-group-option" key={group.id}><input type="checkbox" checked={checked} onChange={() => toggleGroupRecipients(group)} /><span><strong>{group.name}</strong><small>{ids.length} {ids.length === 1 ? 'člen' : ids.length < 5 ? 'členovia' : 'členov'}</small></span></label> })}</div>}
+          <div className="recipient-member-list"><strong>Jednotliví členovia</strong>{members.map((member) => <label className="recipient-option" key={member.id}><input type="checkbox" checked={selectedRecipients.includes(member.id)} onChange={() => toggleMemberRecipient(member.id)} />{member.displayName}</label>)}</div>
+        </fieldset>
         <label>Miniatúra<input name="image" type="file" accept="image/*" capture="environment" /><small>Automaticky zmenšíme obrázok na max. 480 px. Ukladá sa súkromne.</small></label>
         {editing?.imageUrl && <label className="recipient-option"><input name="removeImage" type="checkbox" />Odstrániť existujúcu fotku pri uložení</label>}
         <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Ukladám…' : editing ? 'Uložiť zmeny' : 'Pridať na nástenku'}</button>
-        {editing && <button className="text-button" type="button" onClick={() => setEditing(null)}>Zrušiť úpravy</button>}
+        {editing && <button className="text-button" type="button" onClick={() => { setEditing(null); setSelectedRecipients([]) }}>Zrušiť úpravy</button>}
       </form>
       {cloud && <section className="card page-card thumbnail-manager"><div className="section-heading"><h2>Správa miniatúr</h2><span className="demo-label">{files.length} obrázkov</span></div><p className="card-subtitle">Spolu {(files.reduce((sum, file) => sum + file.size_bytes, 0) / 1024).toFixed(0)} kB v súkromnom úložisku.</p>
         {files.length ? <ul className="thumbnail-list">{files.map((file) => { const post = posts.find((item) => item.image_file_id === file.id); return <li key={file.id}><span>{post?.title ?? 'Nepoužitá miniatúra'} · {(file.size_bytes / 1024).toFixed(0)} kB</span><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void removeThumbnail(file)}>Vymazať obrázok</button></li> })}</ul> : <p className="empty-note">Zatiaľ nie sú uložené žiadne miniatúry.</p>}
