@@ -402,7 +402,8 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 10px; }
 .plan-actions .upload-plan { margin-top: 0; }
 .floor-drawing { display: grid; gap: 9px; margin: 12px 0; }
-.floor-drawing-canvas { display: block; width: 100%; aspect-ratio: 10 / 7; border: 1px solid #dfe4d8; border-radius: 10px; background: white; cursor: crosshair; touch-action: none; }
+.floor-drawing-stage { position: relative; width: 100%; max-height: 68vh; overflow: hidden; border: 1px solid #dfe4d8; border-radius: 10px; background: white; }
+.floor-drawing-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: white; cursor: crosshair; touch-action: none; }
 .drawing-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
 .drawing-controls > span { margin-right: auto; color: #64705b; font-size: 10px; }
 .drawing-controls .primary-button, .plan-actions .secondary-button { min-height: 36px; }
