@@ -6,8 +6,9 @@ import TaskPlanner from './features/TaskPlanner'
 import FamilyManagementPage from './features/FamilyManagementPage'
 import FamilyBoard, { DashboardCountdown } from './features/FamilyBoard'
 import FamilyApprovalInbox from './features/FamilyApprovalInbox'
+import NotificationInbox from './features/NotificationInbox'
 import SystemAdminPage from './features/SystemAdminPage'
-import FinancePage from './features/FinancePage'
+import FinancePage, { ExpenseDashboardCard } from './features/FinancePage'
 import SharedShoppingPage from './features/SharedShoppingPage'
 
 type IconName = 'home' | 'map' | 'calendar' | 'bag' | 'more' | 'bell' | 'check' | 'arrow'
@@ -160,6 +161,7 @@ function HomePage({ state, onTaskToggle, onShoppingToggle, onNavigate, shared }:
 
       <section className="dashboard-grid" aria-label="Prehľad domácnosti">
         <DashboardCountdown events={state.events.map((event) => ({ id: event.id, title: event.title, startsAt: new Date(`${event.date}T${event.time}`).toISOString() }))} />
+        <ExpenseDashboardCard onNavigate={() => onNavigate('finance')} />
         <article className="card tasks-card">
           <SectionHeading title="Na dnes" action="Všetky úlohy" onAction={() => onNavigate('calendar')} />
           <p className="card-subtitle">{shared ? 'Pravidelné úlohy sa spravujú v kalendári.' : 'Ukážkové úlohy v tomto prehliadači.'}</p>
@@ -218,6 +220,18 @@ function HomePage({ state, onTaskToggle, onShoppingToggle, onNavigate, shared }:
 function CalendarPage({ events, onAdd, onRemove, shared }: {
   events: DemoEvent[]; onAdd: (event: DemoEvent) => void; onRemove: (id: string) => void; shared: boolean
 }) {
+  const [visibleMonth, setVisibleMonth] = useState(() => { const date = new Date(); return new Date(date.getFullYear(), date.getMonth(), 1) })
+  const [selectedDate, setSelectedDate] = useState(() => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` })
+  const monthStart = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1)
+  const gridStart = new Date(monthStart)
+  gridStart.setDate(gridStart.getDate() - ((gridStart.getDay() + 6) % 7))
+  const days = Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(gridStart); date.setDate(gridStart.getDate() + index)
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    return { date, key, inMonth: date.getMonth() === visibleMonth.getMonth() }
+  })
+  const today = new Date()
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const form = event.currentTarget
@@ -230,21 +244,27 @@ function CalendarPage({ events, onAdd, onRemove, shared }: {
     form.reset()
   }
   const sortedEvents = events.slice().sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
+  const selectedEvents = sortedEvents.filter((event) => event.date === selectedDate)
   return <>
     <PageTitle eyebrow="SPOLOČNÝ PLÁN" title="Kalendár a úlohy" copy={shared ? 'Udalosti sa ukladajú do spoločného rodinného priestoru.' : 'Spravuj ukážkové rodinné udalosti. Zmeny sa ukladajú iba v tomto prehliadači.'} />
-    <div className="content-columns">
-      <section className="card page-card"><div className="section-heading"><h2>Rodinné udalosti</h2><span className="demo-label">{shared ? 'ZDIEĽANÉ' : 'DEMO'}</span></div>
-        {sortedEvents.length ? <ul className="managed-list">
-          {sortedEvents.map((item) => <li className="managed-row" key={item.id}>
-            <div className="managed-date"><strong>{item.date}</strong><span>{item.time}</span></div><div className="managed-copy"><strong>{item.title}</strong><small>{item.note}</small></div>
-            <button type="button" className="icon-button remove-button" aria-label={`Odstrániť udalosť ${item.title}`} onClick={() => onRemove(item.id)}>×</button>
-          </li>)}
-        </ul> : <p className="empty-note">Kalendár je zatiaľ prázdny. Pridaj prvú udalosť.</p>}
+    <section className="card month-calendar" aria-label="Mesačný kalendár">
+      <div className="month-calendar__toolbar"><div><h2>{visibleMonth.toLocaleDateString('sk-SK', { month: 'long', year: 'numeric' })}</h2><span className="demo-label">{shared ? 'ZDIEĽANÉ' : 'DEMO'}</span></div><div className="month-calendar__controls"><button className="secondary-button" type="button" onClick={() => { setVisibleMonth(new Date()); setSelectedDate(todayKey) }}>Dnes</button><button className="icon-button" type="button" aria-label="Predchádzajúci mesiac" onClick={() => setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1))}>‹</button><button className="icon-button" type="button" aria-label="Nasledujúci mesiac" onClick={() => setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1))}>›</button></div></div>
+      <div className="month-calendar__weekdays" aria-hidden="true">{['Po', 'Ut', 'St', 'Št', 'Pi', 'So', 'Ne'].map((day) => <span key={day}>{day}</span>)}</div>
+      <div className="month-calendar__grid">{days.map(({ date, key, inMonth }) => {
+        const dayEvents = sortedEvents.filter((event) => event.date === key)
+        return <button type="button" key={key} className={`month-calendar__day${inMonth ? '' : ' month-calendar__day--outside'}${key === selectedDate ? ' month-calendar__day--selected' : ''}${key === todayKey ? ' month-calendar__day--today' : ''}`} aria-pressed={key === selectedDate} onClick={() => { setSelectedDate(key); setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1)) }}>
+          <span className="month-calendar__number">{date.getDate()}</span>{dayEvents.slice(0, 2).map((event) => <span className="month-calendar__event" key={event.id}>{event.title}</span>)}{dayEvents.length > 2 && <small className="month-calendar__more">+{dayEvents.length - 2} ďalšie</small>}
+        </button>
+      })}</div>
+    </section>
+    <div className="content-columns calendar-details">
+      <section className="card page-card"><div className="section-heading"><h2>{new Date(`${selectedDate}T12:00:00`).toLocaleDateString('sk-SK', { weekday: 'long', day: 'numeric', month: 'long' })}</h2></div>
+        {selectedEvents.length ? <ul className="managed-list">{selectedEvents.map((item) => <li className="managed-row" key={item.id}><div className="managed-date"><strong>{item.time}</strong><span>{item.note}</span></div><div className="managed-copy"><strong>{item.title}</strong></div><button type="button" className="icon-button remove-button" aria-label={`Odstrániť udalosť ${item.title}`} onClick={() => onRemove(item.id)}>×</button></li>)}</ul> : <p className="empty-note">Na tento deň nie sú naplánované udalosti. Vyber iný deň alebo pridaj udalosť.</p>}
       </section>
-      <form className="card form-card" onSubmit={handleSubmit}>
+      <form className="card form-card" key={selectedDate} onSubmit={handleSubmit}>
         <h2>Pridať udalosť</h2><p className="card-subtitle">{shared ? 'Udalosť uvidia členovia tohto rodinného priestoru.' : 'Nová udalosť sa uloží lokálne.'}</p>
         <label>Názov<input name="title" type="text" placeholder="Napríklad rodinná večera" maxLength={80} required /></label>
-        <div className="form-row"><label>Dátum<input name="date" type="date" required /></label><label>Čas<input name="time" type="time" required /></label></div>
+        <div className="form-row"><label>Dátum<input name="date" type="date" defaultValue={selectedDate} required /></label><label>Čas<input name="time" type="time" required /></label></div>
         <button className="primary-button" type="submit">Pridať do kalendára</button>
       </form>
     </div>
@@ -347,6 +367,7 @@ export default function App() {
   const [cloudError, setCloudError] = useState('')
   const [shoppingListId, setShoppingListId] = useState<string | null>(null)
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0)
+  const [pendingNotificationCount, setPendingNotificationCount] = useState(0)
 
   useEffect(() => {
     if (cloud) return
@@ -401,6 +422,7 @@ export default function App() {
     window.addEventListener('hashchange', syncRoute)
     return () => { window.removeEventListener('popstate', syncRoute); window.removeEventListener('hashchange', syncRoute) }
   }, [])
+
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenu(null) }
@@ -524,9 +546,11 @@ export default function App() {
             <span className="demo-badge"><span /> {cloud ? 'Súkromný rodinný priestor' : 'Lokálna ukážka'}</span>
             <div className="menu-anchor top-menu-anchor">
               <button className="icon-button notification-button" type="button" aria-label="Upozornenia" aria-expanded={menu === 'notifications'} onClick={() => toggleMenu('notifications')}>
-                <Icon name="bell" />{cloud?.isSystemAdmin && pendingApprovalCount > 0 && <span className="notification-dot" />}
+                <Icon name="bell" />{pendingApprovalCount + pendingNotificationCount > 0 && <span className="notification-count">{pendingApprovalCount + pendingNotificationCount > 99 ? '99+' : pendingApprovalCount + pendingNotificationCount}</span>}
               </button>
-          <FamilyApprovalInbox open={menu === 'notifications'} onCountChange={setPendingApprovalCount} />
+              <NotificationInbox open={menu === 'notifications'} onCountChange={setPendingNotificationCount} onNavigate={navigate}>
+                <FamilyApprovalInbox open={menu === 'notifications'} onCountChange={setPendingApprovalCount} embedded />
+              </NotificationInbox>
             </div>
             <div className="menu-anchor top-menu-anchor">
               <button className="topbar__avatar avatar-button" type="button" aria-label="Profil člena rodiny" aria-expanded={menu === 'profile-top'} onClick={() => toggleMenu('profile-top')}>M</button>

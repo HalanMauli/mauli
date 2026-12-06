@@ -3,7 +3,7 @@ import { useCloudSession } from '../components/CloudGate'
 
 type RequestRow = { request_id: string; family_name: string; requester_name: string; requester_email: string; requested_at: string }
 
-export default function FamilyApprovalInbox({ open, onCountChange }: { open: boolean; onCountChange: (count: number) => void }) {
+export default function FamilyApprovalInbox({ open, onCountChange, embedded = false }: { open: boolean; onCountChange: (count: number) => void; embedded?: boolean }) {
   const cloud = useCloudSession()
   const [requests, setRequests] = useState<RequestRow[]>([])
   const [busyId, setBusyId] = useState('')
@@ -36,14 +36,13 @@ export default function FamilyApprovalInbox({ open, onCountChange }: { open: boo
   }
 
   if (!open) return null
-  if (!cloud?.isSystemAdmin) return <div className="popover notifications-popover"><strong>Upozornenia</strong><p>Nové upozornenia sa zobrazia tu.</p></div>
-  return <div className="popover notifications-popover family-approval-popover" role="region" aria-label="Žiadosti o vytvorenie domácnosti">
+  if (!cloud?.isSystemAdmin) return embedded ? null : <div className="popover notifications-popover"><strong>Upozornenia</strong><p>Nové upozornenia sa zobrazia tu.</p></div>
+  return <section className={embedded ? 'notification-approval-section' : 'popover notifications-popover family-approval-popover'} role="region" aria-label="Žiadosti o vytvorenie domácnosti">
     <div className="section-heading"><strong>Žiadosti o domácnosť</strong><button className="text-button" type="button" onClick={() => void refresh()}>Obnoviť</button></div>
     {notice && <p className="notice-message" role="status">{notice}</p>}{error && <p className="auth-error" role="alert">{error}</p>}
     {requests.length ? <ul className="approval-list">{requests.map((item) => <li key={item.request_id}>
       <strong>{item.family_name}</strong><span>{item.requester_name}</span><small>{item.requester_email}</small><small>{new Date(item.requested_at).toLocaleString('sk-SK', { dateStyle: 'medium', timeStyle: 'short' })}</small>
       <div className="approval-actions"><button className="primary-button" type="button" disabled={Boolean(busyId)} onClick={() => void decide(item, 'approve')}>{busyId === item.request_id ? 'Ukladám…' : 'Schváliť'}</button><button className="text-button danger-text" type="button" disabled={Boolean(busyId)} onClick={() => void decide(item, 'reject')}>Zamietnuť</button></div>
     </li>)}</ul> : <p className="empty-note">Nemáš čakajúce žiadosti.</p>}
-  </div>
+  </section>
 }
-

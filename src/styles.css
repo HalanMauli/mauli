@@ -207,6 +207,16 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .shopping-card { grid-column: span 2; }
 .consumption-card, .savings-card { grid-column: span 2; }
 .finance-card { grid-column: span 6; }
+.dashboard-expense-card { grid-column: span 3; width: 100%; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dashboard-expense-card:hover { border-color: #cdd8df; box-shadow: 0 7px 20px rgba(37, 42, 30, 0.08); }
+.dashboard-expense-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 15px; }
+.dashboard-expense-totals > span { display: grid; gap: 4px; padding: 10px; border-radius: 10px; background: #f5faff; }
+.dashboard-expense-totals small { color: var(--muted); font-size: 11px; }
+.dashboard-expense-totals strong { font-size: 16px; }
+.dashboard-expense-categories { display: grid; gap: 5px; margin-top: 10px; }
+.dashboard-expense-categories > span { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 11px; }
+.dashboard-expense-categories strong { color: var(--ink); }
+.dashboard-expense-card .card-link-hint { display: flex; justify-content: space-between; margin-top: 11px; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .section-heading h2, .card h2 { margin: 0; color: #272c2f; font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
 .section-heading__action { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: #6a7983; cursor: pointer; font-size: 12px; text-decoration: none; white-space: nowrap; }
@@ -295,6 +305,22 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .family-popover { top: calc(100% + 7px); left: 0; }
 .profile-popover { bottom: 100%; left: 0; margin-bottom: 8px; }
 .notifications-popover { top: calc(100% + 10px); right: -40px; }
+.notifications-popover { width: min(390px, calc(100vw - 28px)); max-height: min(72vh, 620px); overflow-y: auto; }
+.notification-summary { margin: 4px 0 8px !important; color: var(--muted) !important; }
+.notification-mark-all { margin: 0 0 8px !important; }
+.notification-list { display: grid; gap: 5px; max-height: 330px; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.notification-list__item { border-top: 1px solid var(--line); }
+.notification-list__item > button { display: grid; width: 100%; gap: 4px; padding: 10px 4px; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.notification-list__item > button:hover { background: #f3f9fc; }
+.notification-list__item strong { font-size: 13px; }
+.notification-list__item small { margin: 0; font-size: 11px; }
+.notification-list__item--read { opacity: .68; }
+.notification-category { width: fit-content; color: #4a7489; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.notification-category--task { color: #9a5c35; }
+.notification-category--event { color: #5a7396; }
+.notification-category--shopping { color: #668350; }
+.notification-approval-section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.notification-count { position: absolute; top: 1px; right: 1px; min-width: 17px; height: 17px; display: grid; place-items: center; padding: 0 4px; border: 2px solid var(--canvas); border-radius: 999px; background: #bf5961; color: #fff; font-size: 9px; font-weight: 800; line-height: 1; }
 .top-profile-popover { top: calc(100% + 10px); right: 0; bottom: auto; left: auto; margin: 0; }
 .notifications-popover .text-button { margin-top: 9px; }
 
@@ -307,6 +333,23 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .page-card, .form-card { padding: 22px; }
 .page-card h2, .form-card h2, .room-detail h2, .upcoming-card h2 { margin: 0; color: #282d30; font-size: 19px; }
 .managed-list { display: grid; margin: 15px 0 0; padding: 0; list-style: none; }
+.month-calendar { margin-bottom: 16px; padding: 18px; }
+.month-calendar__toolbar, .month-calendar__toolbar > div, .month-calendar__controls { display: flex; align-items: center; gap: 10px; }
+.month-calendar__toolbar { justify-content: space-between; margin-bottom: 14px; }
+.month-calendar__toolbar h2 { margin: 0; font-size: 22px; text-transform: capitalize; }
+.month-calendar__controls .icon-button { font-size: 24px; }
+.month-calendar__weekdays, .month-calendar__grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.month-calendar__weekdays { padding-bottom: 8px; color: var(--muted); text-align: center; font-size: 12px; font-weight: 700; }
+.month-calendar__grid { overflow: hidden; border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-radius: 10px; }
+.month-calendar__day { display: flex; min-width: 0; min-height: 92px; flex-direction: column; align-items: stretch; gap: 3px; padding: 7px; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #fff; color: var(--ink); text-align: left; cursor: pointer; }
+.month-calendar__day:hover { background: #f7fbfd; }
+.month-calendar__day--outside { background: #f7f9fa; color: #9aa4aa; }
+.month-calendar__day--selected { box-shadow: inset 0 0 0 2px #8bb9cf; background: #f1f9fd; }
+.month-calendar__day--today .month-calendar__number { display: grid; width: 25px; height: 25px; place-items: center; border-radius: 50%; background: #dcedf7; color: #225b78; font-weight: 800; }
+.month-calendar__number { font-size: 13px; }
+.month-calendar__event { overflow: hidden; padding: 2px 4px; border-radius: 4px; background: #e6f3f8; color: #31596d; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.month-calendar__more { color: var(--muted); font-size: 10px; }
+.calendar-details { margin-bottom: 16px; }
 .managed-row { display: flex; min-height: 68px; align-items: center; gap: 13px; border-top: 1px solid #eceff1; }
 .managed-date { display: grid; min-width: 106px; gap: 4px; color: #4e5961; font-size: 12px; }
 .managed-date span { color: var(--muted); }
@@ -549,7 +592,7 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
   .date-card strong { font-size: 12px; }
   .date-card small { font-size: 12px; }
   .dashboard-grid { grid-template-columns: 1fr 1fr; gap: 11px; }
-  .tasks-card, .calendar-card, .finance-card { grid-column: span 2; }
+  .tasks-card, .calendar-card, .finance-card, .dashboard-expense-card { grid-column: span 2; }
   .shopping-card, .consumption-card, .savings-card { grid-column: span 1; }
   .card { padding: 15px; border-radius: 13px; }
   .tasks-card, .calendar-card { padding: 17px; }
@@ -651,11 +694,19 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .finance-content-columns { grid-template-columns: minmax(0, 1.4fr) minmax(300px, .7fr); }
 .finance-expense-list .managed-row { align-items: center; }
 .finance-expense-list .role-list-actions { flex-shrink: 0; }
+.finance-category-panel { margin: 14px 0; }
+.finance-period-filter, .finance-filters label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
+.finance-period-filter { grid-template-columns: auto minmax(120px, 1fr); align-items: center; }
+.finance-period-filter select, .finance-filters select { min-height: 38px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); font: inherit; }
+.finance-category-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.finance-category-list li { display: flex; justify-content: space-between; gap: 8px; padding: 11px 12px; border-radius: 9px; background: #f5faff; }
+.finance-filters { display: flex; gap: 10px; margin-top: 12px; }
+.finance-filters label { flex: 1; }
 .shopping-side-stack { display: grid; gap: 16px; align-content: start; }
 .shopping-new-list { max-width: 520px; }
 .shopping-history { margin-top: 18px; }
 @media (max-width: 950px) { .finance-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .finance-content-columns { grid-template-columns: 1fr; } }
-@media (max-width: 560px) { .finance-summary-grid { grid-template-columns: 1fr 1fr; gap: 8px; } .finance-summary-card { padding: 13px; } .finance-summary-card strong { font-size: 19px; } .finance-expense-list .managed-row { align-items: flex-start; flex-wrap: wrap; } }
+@media (max-width: 560px) { .finance-summary-grid { grid-template-columns: 1fr 1fr; gap: 8px; } .finance-summary-card { padding: 13px; } .finance-summary-card strong { font-size: 19px; } .finance-expense-list .managed-row { align-items: flex-start; flex-wrap: wrap; } .month-calendar { padding: 12px 8px; } .month-calendar__day { min-height: 64px; padding: 4px 3px; } .month-calendar__event { font-size: 8px; padding: 2px; } .month-calendar__number { font-size: 11px; } .month-calendar__more { font-size: 8px; } .month-calendar__toolbar h2 { font-size: 18px; } .month-calendar__controls { gap: 4px; } .month-calendar__controls .secondary-button { padding: 6px 8px; } .month-calendar__controls .icon-button { width: 32px; height: 32px; } .finance-filters { flex-direction: column; } .finance-period-filter { grid-template-columns: 1fr; } }
 .board-form input[type="file"] { max-width: 100%; font: inherit; }
 .board-form label small { color: var(--muted, #607482); }
 .thumbnail-list li, .countdown-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line, #dceaf2); }
