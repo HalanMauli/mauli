@@ -19,14 +19,15 @@
 
 ## Stav funkcií
 
-- [x] Prihlásenie cez Supabase Auth a založenie rodinného priestoru
+- [x] Registrácia účtu, pozvania iba do aplikácie, nastavenie hesla z pozvánky a žiadosti o domácnosť s potvrdením systémovým správcom
+- [x] Členstvo vo viacerých rodinách a výber aktívnej rodiny
 - [x] Zdieľané rodinné udalosti a nákupný zoznam
 - [x] Merače vody, plynu a elektriny; odpočty, tarify a grafy
 - [x] Odfotenie merača z mobilu a lokálne OCR s potvrdením odpočtu
 - [x] Opakované denné a týždenné úlohy s oddelenými výskytmi
 - [x] Nahratie pôdorysov 1. NP a 2. NP do súkromného Storage a interaktívne body
 - [x] Pozývanie ďalších členov a nastavenie oprávnení z používateľského rozhrania
-- [x] Rodinná nástenka s adresátmi, súkromnými miniatúrami a výberom odpočítavania na dashboarde
+- [x] Rodinná nástenka s členmi a skupinami adresátov, súkromnými miniatúrami a výberom odpočítavania na dashboarde
 - [ ] Financie, sporenie, sklad, zariadenia, vozidlá, záhrada, recepty a dokumenty
 - [ ] Bezpečnostné a mobilné testy s vytvorenými účtami a reálnymi fotografiami meračov
 

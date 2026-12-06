@@ -12,6 +12,9 @@ Rodina je hranica izolácie dát. Používateľ smie pristupovať iba k rodinám
 - Každá skupina má pravidlá podľa modulu a operácie.
 - Podporovať viac administrátorov.
 - Administrátorstvo členstva a nastavení je samostatné oprávnenie, nie automatický prístup ku všetkým dátam.
+- Účet môže mať aktívne členstvo vo viacerých rodinách. RLS a oprávnenia sa vyhodnocujú samostatne pre každé `family_id`; výber rodiny v UI nie je bezpečnostná hranica.
+- Iba pevne určený systémový účet `matej.halan@gmail.com` smie prezerať čakajúce žiadosti o založenie rodiny a schváliť alebo zamietnuť ich cez RPC. Tento účet nezískava týmto titulom členstvo ani prístup k dátam žiadateľovej rodiny.
+- Pozvanie iba do aplikácie nemení `family_members`; pozvanie do rodiny kontroluje právo `family_members.create` a priraďuje rolu iba v danej rodine.
 
 ## Operácie
 
@@ -89,6 +92,10 @@ Prístup k príjmom nesmie vyplývať automaticky z administrátorskej roly.
 8. Používateľ zmení `family_id` alebo ID záznamu v klientskom API.
 9. Člen bez správy členstva skúsi pozvať alebo odstrániť člena.
 10. Overiť, že grafy, dashboard a exporty neodhaľujú zakázané údaje.
+11. Bežný používateľ nesmie cez RPC vidieť cudzie žiadosti ani schváliť alebo zamietnuť žiadosť o rodinu.
+12. Priame volanie pôvodného `create_my_first_family` musí byť odmietnuté; vytvorenie rodiny smie nastať až cez schválenú žiadosť.
+13. Pozvanie iba do aplikácie nesmie vytvoriť riadok v `family_members`; pozvanie do rodiny mení len vybranú rodinu.
+14. Člen s dvoma rodinami smie pri prepnutí vidieť dáta aktívnej rodiny a nesmie cez API čítať dáta druhej, ak tam nemá oprávnenie.
 
 ## Povinné rozhodnutie pred implementáciou
 

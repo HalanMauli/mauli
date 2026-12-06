@@ -636,4 +636,17 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .countdown-list b { color: var(--accent-strong, #4d9bd1); white-space: nowrap; }
 @media (max-width: 900px) { .board-layout { grid-template-columns: minmax(0, 1fr); } .board-layout > .thumbnail-manager { grid-column: auto; } }
 @media (max-width: 520px) { .board-post { grid-template-columns: minmax(0, 1fr); } .board-post__actions { flex-direction: row; justify-content: end; } .board-post__image { width: 90px; height: 74px; } .thumbnail-list li { align-items: flex-start; flex-direction: column; } .countdown-list li { align-items: flex-start; flex-direction: column; } }
+.family-option { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; margin-top: 6px; padding: 9px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.family-option:hover, .family-option--active { background: #edf7fd; }
+.family-option small { margin: 0; white-space: nowrap; }
+.family-approval-popover { width: min(360px, calc(100vw - 28px)); max-height: min(70vh, 560px); overflow: auto; }
+.family-approval-popover .section-heading { align-items: center; }
+.family-approval-popover .section-heading strong { font-size: 15px; }
+.approval-list { display: grid; gap: 12px; max-height: 48vh; overflow: auto; margin: 8px 0 0; padding: 0; list-style: none; }
+.approval-list li { display: grid; gap: 5px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #f7fbfe; }
+.approval-list li > strong { color: var(--ink); font-size: 15px; }
+.approval-list small { margin: 0; overflow-wrap: anywhere; }
+.approval-actions { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.approval-actions .primary-button { width: auto; min-height: 38px; padding: 8px 13px; }
+.approval-actions .text-button { margin: 0; }
 

@@ -13,6 +13,16 @@ Tento dokument je širší doménový plán Mauli. Základný ER model, tabuľky
 - `family_invitations`: pozvánky s bezpečným tokenovým flow.
 - `audit_log`: dôležité zmeny, bez zbytočného ukladania citlivých hodnôt.
 
+### Registrácia, schvaľovanie a viac rodín
+
+- `private.mauli_system_admins` obsahuje jediný systémový účet schvaľovateľa; nasadená migrácia ho naviaže na potvrdený účet `matej.halan@gmail.com`. Táto rola nie je nastaviteľná cez používateľské metadáta ani rozhranie.
+- `family_creation_requests` uchováva žiadosti. Používateľ vidí vlastné žiadosti; systémový správca vidí čakajúce žiadosti cez kontrolované RPC. Schválenie vytvorí rodinu, aktívne členstvo a oprávnenia vlastníka v jednej transakcii. Zamietnutie rodinu nevytvorí.
+- `request_my_family_creation`, `approve_family_creation_request` a `reject_family_creation_request` kontrolujú potvrdený e-mail alebo systémové oprávnenie na serveri. Pôvodný `create_my_first_family` je po migrácii odobratý klientskym rolám, aby sa schvaľovanie nedalo obísť.
+- `get_my_families` vracia iba rodiny, v ktorých má prihlásený používateľ aktívne členstvo. Výber aktuálnej rodiny sa pamätá lokálne v prehliadači; databázové členstvo a oprávnenia zostávajú viazané na každú rodinu samostatne.
+- Pozvanie iba do aplikácie cez Edge Function `manage-family` vytvorí alebo obnoví prístup k účtu bez zápisu do `family_members`. Pozvanie do rodiny vytvára členstvo iba v zvolenej rodine. Existujúce členstvo v inej rodine sa nemení.
+- Systémový inbox žiadostí je iba v aplikácii a viditeľný iba schvaľovateľovi; žiadosti neposielajú e-mailové notifikácie.
+- Migrácia: `supabase/migrations/20261206171240_self_registration_family_approval.sql`.
+
 ## Rodinná nástenka a dashboard
 
 - `family_board_posts` ukladá textové odkazy, autora, čas vytvorenia/úpravy a voliteľný odkaz na súkromnú miniatúru.

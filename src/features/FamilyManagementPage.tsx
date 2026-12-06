@@ -21,6 +21,7 @@ export default function FamilyManagementPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [inviteUrl, setInviteUrl] = useState('')
+  const [appInviteUrl, setAppInviteUrl] = useState('')
 
   const invoke = async (action: string, extra: Record<string, unknown> = {}) => {
     if (!cloud) throw new Error('Správa členov vyžaduje prihlásený Supabase účet.')
@@ -44,6 +45,15 @@ export default function FamilyManagementPage() {
       const result = await invoke('invite', { email: String(data.get('email') ?? ''), groupId: String(data.get('groupId') ?? '') })
       setInviteUrl(result.actionLink); setNotice(`Pozvánka pre ${result.email} je pripravená. Skopíruj odkaz a pošli ho členovi.`); form.reset(); await load()
     } catch (err) { setError(err instanceof Error ? err.message : 'Pozvánku sa nepodarilo vytvoriť.') }
+    finally { setBusy(false) }
+  }
+  const inviteToApp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); const form = event.currentTarget; const data = new FormData(form)
+    setBusy(true); setError(''); setNotice(''); setAppInviteUrl('')
+    try {
+      const result = await invoke('invite-app', { email: String(data.get('email') ?? '') })
+      setAppInviteUrl(result.actionLink); setNotice(`Pozvánka do aplikácie pre ${result.email} je pripravená. Nepridá ho do tejto rodiny.`); form.reset()
+    } catch (err) { setError(err instanceof Error ? err.message : 'Pozvánku do aplikácie sa nepodarilo vytvoriť.') }
     finally { setBusy(false) }
   }
   const saveRole = async (event: FormEvent<HTMLFormElement>) => {
@@ -77,6 +87,7 @@ export default function FamilyManagementPage() {
     finally { setBusy(false) }
   }
   const copyLink = async () => { try { await navigator.clipboard.writeText(inviteUrl); setNotice('Pozývací odkaz je skopírovaný.') } catch { setError('Prehliadač nedovolil kopírovanie. Označ a skopíruj odkaz ručne.') } }
+  const copyAppLink = async () => { try { await navigator.clipboard.writeText(appInviteUrl); setNotice('Odkaz do aplikácie je skopírovaný.') } catch { setError('Prehliadač nedovolil kopírovanie. Označ a skopíruj odkaz ručne.') } }
 
   return <>
     <header className="page-title"><div><p className="date-label">RODINNÝ PRIESTOR</p><h1>Členovia a roly</h1><p className="welcome-copy">Pozývaj členov, priraďuj im roly a nastav ich prístup k častiam domácnosti.</p></div><span className="demo-label">{cloud ? 'CHRÁNENÉ' : 'PRIHLÁSENIE POTREBNÉ'}</span></header>
@@ -89,6 +100,7 @@ export default function FamilyManagementPage() {
         })}</ul> : <p className="empty-note">{cloud ? 'Načítavam členov…' : 'Prihlás sa do rodinného priestoru.'}</p>}
       </section>
       <section className="card form-card"><h2>Pozvať člena</h2><p className="card-subtitle">Vytvoríme jednorazový odkaz. Pošli ho členovi, ktorého pozývaš.</p><form className="auth-form" onSubmit={invite}><label>E-mail člena<input name="email" type="email" autoComplete="email" required /></label><label>Rola<select name="groupId" required defaultValue=""><option value="" disabled>Vyber rolu</option>{roles.map((role) => <option value={role.id} key={role.id}>{role.name}</option>)}</select></label><button className="primary-button" disabled={busy || !cloud}>{busy ? 'Pripravujem…' : 'Vytvoriť pozvánku'}</button></form>{inviteUrl && <div className="invite-link"><label>Bezpečný pozývací odkaz<input readOnly value={inviteUrl} onFocus={(event) => event.currentTarget.select()} /></label><button className="secondary-button" type="button" onClick={() => void copyLink()}>Skopírovať odkaz</button><small>Odkaz obsahuje jednorazový token. Zdieľaj ho iba s pozývanou osobou.</small></div>}</section>
+      <section className="card form-card"><h2>Pozvať iba do aplikácie</h2><p className="card-subtitle">Účet nebude pridaný do tejto ani inej rodiny. Pozvaný si môže po prihlásení požiadať o vlastnú domácnosť.</p><form className="auth-form" onSubmit={inviteToApp}><label>E-mail používateľa<input name="email" type="email" autoComplete="email" required /></label><button className="primary-button" disabled={busy || !cloud}>{busy ? 'Pripravujem…' : 'Vytvoriť pozvánku do aplikácie'}</button></form>{appInviteUrl && <div className="invite-link"><label>Bezpečný odkaz do aplikácie<input readOnly value={appInviteUrl} onFocus={(event) => event.currentTarget.select()} /></label><button className="secondary-button" type="button" onClick={() => void copyAppLink()}>Skopírovať odkaz</button><small>Pozvánka neposkytuje prístup k údajom žiadnej rodiny.</small></div>}</section>
       <section className="card page-card role-editor"><h2>{editingRoleId ? 'Upraviť rolu' : 'Vytvoriť rolu'}</h2><p className="card-subtitle">Predvolené roly môžeš upraviť alebo skopírovať a vytvoriť z nich vlastnú.</p><form onSubmit={saveRole}><label>Názov roly<input value={roleName} onChange={(event) => setRoleName(event.target.value)} placeholder="Napríklad Deti alebo Správca domu" maxLength={80} required /></label><div className="permission-table"><div className="permission-row permission-row--head"><strong>Oblasť</strong>{operations.map(([, label]) => <small key={label}>{label}</small>)}</div>{modules.map(([key, title]) => <div className="permission-row" key={key}><span>{title}</span>{operations.map(([operation, label]) => <label key={operation} aria-label={`${title}: ${label}`}><input type="checkbox" checked={Boolean(roleRules[`${key}:${operation}`])} onChange={(event) => setRoleRules((s) => ({ ...s, [`${key}:${operation}`]: event.target.checked }))} /></label>)}</div>)}</div><div className="role-form-actions"><button className="primary-button" disabled={busy || !cloud}>{busy ? 'Ukladám…' : editingRoleId ? 'Uložiť úpravy' : 'Vytvoriť rolu'}</button>{editingRoleId && <button className="text-button" type="button" onClick={() => { setEditingRoleId(''); setRoleName(''); setRoleRules({}) }}>Zrušiť úpravy</button>}</div></form></section>
       <section className="card page-card"><h2>Dostupné roly</h2>{state.groups.length ? <ul className="role-list">{state.groups.map((group) => <li key={group.id}><div className="role-list-info"><strong>{group.is_system ? 'Správca · vlastník účtu' : group.name}</strong>{group.is_system && <span className="role-badge">Chránený systémový účet</span>}<small>{state.rules.filter((rule) => rule.group_id === group.id).length} oprávnení</small></div><div className="role-list-actions">{!group.is_system && <button type="button" className="text-button" onClick={() => editRole(group)} disabled={busy}>Upraviť</button>}<button type="button" className="text-button" onClick={() => copyRole(group)} disabled={busy}>Kopírovať</button>{!group.is_system && <button type="button" className="text-button danger-text" onClick={() => void deleteRole(group)} disabled={busy}>Vymazať</button>}</div></li>)}</ul> : <p className="empty-note">Roly sa zobrazia po načítaní.</p>}</section>
     </div>

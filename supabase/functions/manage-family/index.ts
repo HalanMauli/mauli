@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.1";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const appUrl = "https://halanmauli.github.io/mauli/";
 const modules = ["dashboard", "finance_expenses", "finance_income", "savings", "properties", "consumption", "inventory", "shopping", "calendar", "tasks", "equipment", "vehicles", "garden", "recipes", "documents", "family_settings", "family_members", "permission_groups"] as const;
 type Operation = "read" | "create" | "update" | "delete";
 const allowedOrigins = new Set(["https://halanmauli.github.io", "http://localhost:5173", "http://127.0.0.1:5173"]);
@@ -56,6 +57,22 @@ Deno.serve(async (req) => {
       return response({ members: enriched, groups: groups ?? [], rules: rules ?? [] }, 200, headers);
     }
 
+    if (action === "invite-app") {
+      await requirePermission("family_members", "create");
+      const email = String(body.email ?? "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response({ error: "Zadaj platnú e-mailovú adresu." }, 400, headers);
+      const redirectTo = appUrl;
+      let invitation = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo } });
+      if (invitation.error) {
+        const existingUsers = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        const existing = existingUsers.data.users.find((user) => user.email?.toLowerCase() === email);
+        if (!existing) throw new Error(invitation.error.message);
+        invitation = await admin.auth.admin.generateLink({ type: "magiclink", email, options: { redirectTo: appUrl } });
+      }
+      if (invitation.error || !invitation.data.user || !invitation.data.properties?.action_link) throw new Error(invitation.error?.message ?? "Pozvánku do aplikácie sa nepodarilo vytvoriť.");
+      return response({ actionLink: invitation.data.properties.action_link, email, appOnly: true }, 200, headers);
+    }
+
     if (action === "invite") {
       const memberId = await requirePermission("family_members", "create");
       await requirePermission("permission_groups", "read");
@@ -64,7 +81,7 @@ Deno.serve(async (req) => {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response({ error: "Zadaj platnú e-mailovú adresu." }, 400, headers);
       const { data: group, error: groupError } = await admin.from("permission_groups").select("id,is_system").eq("family_id", familyId).eq("id", groupId).maybeSingle();
       if (groupError || !group || group.is_system) throw new Error("Vyber existujúcu nepriviligovanú rolu.");
-      const redirectTo = origin === "https://halanmauli.github.io" ? `${origin}/mauli/` : `${origin}/`;
+      const redirectTo = appUrl;
       let invitation = await admin.auth.admin.generateLink({ type: "invite", email, options: { redirectTo } });
       if (invitation.error) {
         const existingUsers = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
@@ -73,6 +90,9 @@ Deno.serve(async (req) => {
         invitation = await admin.auth.admin.generateLink({ type: "magiclink", email, options: { redirectTo } });
       }
       if (invitation.error || !invitation.data.user || !invitation.data.properties?.action_link) throw new Error(invitation.error?.message ?? "Pozvánku sa nepodarilo vytvoriť.");
+      const { data: currentMember, error: currentMemberError } = await admin.from("family_members").select("id,status").eq("family_id", familyId).eq("user_id", invitation.data.user.id).maybeSingle();
+      if (currentMemberError) throw currentMemberError;
+      if (currentMember?.status === "active") throw new Error("Tento účet je už členom tejto rodiny. Zmeň jeho rolu v správe členov.");
       const { data: newMember, error: memberError } = await admin.from("family_members").upsert({ family_id: familyId, user_id: invitation.data.user.id, status: "active" }, { onConflict: "family_id,user_id" }).select("id").single();
       if (memberError) throw memberError;
       const { error: clearError } = await admin.from("member_permission_groups").delete().eq("family_id", familyId).eq("member_id", newMember.id);

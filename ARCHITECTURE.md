@@ -6,6 +6,9 @@
 - Statický frontend publikovaný cez GitHub Pages.
 - Supabase: PostgreSQL, Auth, Storage.
 - Supabase Edge Functions iba pri potrebe dôveryhodnej serverovej logiky.
+- Registrácia prebieha cez Supabase Auth s potvrdením e-mailu; vytvorenie novej rodiny čaká na schválenie systémovým správcom cez zabezpečené databázové RPC.
+- Jeden účet môže mať viac rodinných členstiev; klient si zvolí aktívnu rodinu, no všetky dáta naďalej chránia RLS a oprávnenia konkrétnej rodiny.
+- Pozvánky sa po kliknutí vždy vracajú na `https://halanmauli.github.io/mauli/`; pozvánka pre nový účet otvorí formulár na nastavenie hesla.
 - PWA pre inštaláciu a základné mobilné používanie.
 - Grafy spotreby sú vykreslené priamo v SVG bez ďalšej grafovej knižnice.
 - Tesseract.js vykonáva OCR fotografie v prehliadači; jazykový model sa stiahne z CDN pri prvom použití. Rozpoznaná hodnota zostáva návrhom až do potvrdenia používateľom.

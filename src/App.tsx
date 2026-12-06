@@ -5,6 +5,7 @@ import PrivateMapPage from './features/MapPage'
 import TaskPlanner from './features/TaskPlanner'
 import FamilyManagementPage from './features/FamilyManagementPage'
 import FamilyBoard, { DashboardCountdown } from './features/FamilyBoard'
+import FamilyApprovalInbox from './features/FamilyApprovalInbox'
 
 type IconName = 'home' | 'map' | 'calendar' | 'bag' | 'more' | 'bell' | 'check' | 'arrow'
 type Route = 'home' | 'map' | 'calendar' | 'shopping' | 'more' | 'family' | 'board' | 'water' | 'gas' | 'electricity' | 'savings' | 'finance'
@@ -340,6 +341,7 @@ export default function App() {
   const [cloudLoaded, setCloudLoaded] = useState(!cloud)
   const [cloudError, setCloudError] = useState('')
   const [shoppingListId, setShoppingListId] = useState<string | null>(null)
+  const [pendingApprovalCount, setPendingApprovalCount] = useState(0)
 
   useEffect(() => {
     if (cloud) return
@@ -496,7 +498,7 @@ export default function App() {
           <button className="family-switcher" type="button" aria-expanded={menu === 'family'} onClick={() => toggleMenu('family')}>
             <span className="family-switcher__avatar">{(cloud?.family.name ?? 'R').slice(0, 1).toUpperCase()}</span><span className="family-switcher__text"><strong>{cloud?.family.name ?? 'Rodina'}</strong><small>{cloud ? 'Spoločný priestor' : 'Rodinný priestor'}</small></span><span className="family-switcher__chevron" aria-hidden="true">⌄</span>
           </button>
-          {menu === 'family' && <div className="popover family-popover"><strong>Rodinný priestor</strong><p>{cloud?.family.name ?? 'Rodina · ukážkový priestor'}</p><small>{cloud ? 'Prístup je riadený účtom a pravidlami Supabase.' : 'Prepínanie rodín bude dostupné po pripojení účtu.'}</small></div>}
+          {menu === 'family' && <div className="popover family-popover"><strong>Moje domácnosti</strong>{cloud?.families.map((item) => <button className={`family-option${item.id === cloud.family.id ? ' family-option--active' : ''}`} type="button" key={item.id} onClick={() => { cloud.selectFamily(item.id); navigate('home') }}><span>{item.name}</span>{item.id === cloud.family.id && <small>Aktívna</small>}</button>)}{!cloud && <p>Rodina · ukážkový priestor</p>}</div>}
         </div>
         <p className="nav-caption">PRIESTOR</p>
         <Navigation active={currentNav as Route} onNavigate={navigate} />
@@ -516,9 +518,9 @@ export default function App() {
             <span className="demo-badge"><span /> {cloud ? 'Súkromný rodinný priestor' : 'Lokálna ukážka'}</span>
             <div className="menu-anchor top-menu-anchor">
               <button className="icon-button notification-button" type="button" aria-label="Upozornenia" aria-expanded={menu === 'notifications'} onClick={() => toggleMenu('notifications')}>
-                <Icon name="bell" /><span className="notification-dot" />
+                <Icon name="bell" />{cloud?.isSystemAdmin && pendingApprovalCount > 0 && <span className="notification-dot" />}
               </button>
-          {menu === 'notifications' && <div className="popover notifications-popover"><strong>Upozornenia</strong><p>Ukážkové upozornenia zatiaľ nie sú zdieľané.</p><button className="text-button" type="button" onClick={() => navigate('calendar')}>Otvoriť kalendár</button></div>}
+          <FamilyApprovalInbox open={menu === 'notifications'} onCountChange={setPendingApprovalCount} />
             </div>
             <div className="menu-anchor top-menu-anchor">
               <button className="topbar__avatar avatar-button" type="button" aria-label="Profil člena rodiny" aria-expanded={menu === 'profile-top'} onClick={() => toggleMenu('profile-top')}>M</button>

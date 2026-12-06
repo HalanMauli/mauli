@@ -7,12 +7,13 @@ Mauli je jedna prepojená rodinná aplikácia na správu domácností, financií
 ## Používatelia a rodiny
 
 - Údaje sú oddelené podľa rodinného priestoru.
-- Používateľ môže v budúcnosti patriť do viacerých rodín.
+- Používateľ môže patriť do viacerých rodín, ak ho do každej pozve jej správca; používateľ si vyberá aktívnu rodinu.
 - Rodina má členov a nastaviteľné skupiny oprávnení.
 - Oprávnenia sú modulové a operatívne: čítanie, vytvorenie, úprava, odstránenie.
 - Samostatne sa riadi správa členov a nastavení rodiny.
 - Viacerí členovia môžu byť administrátormi.
-- Registrácia nových rodín bude v prvej verzii uzavretá/invite-only.
+- Používateľ si môže vytvoriť účet po potvrdení e-mailu a požiadať o domácnosť. Domácnosť vznikne až po schválení systémovým správcom Mauli Matejom Halanom (`matej.halan@gmail.com`); upozornenie o žiadosti je iba v aplikácii.
+- Pozvanie iba do aplikácie vytvorí účet/odkaz bez členstva v rodine. Pozvanie do rodiny vytvorí alebo obnoví členstvo iba v zvolenej rodine a priradí jej rolu. Pozvaný nový používateľ si po otvorení bezpečného odkazu nastaví vlastné heslo.
 
 ## Moduly
 
@@ -81,3 +82,4 @@ Prirodzenojazykové otázky nad rodinnými údajmi a odporúčania. Nie je prior
 - Bezpečnostné kamerové systémy, RTSP, ONVIF ani živé kamerové záznamy nie sú súčasťou projektu. Povolené je iba otvorenie kamery telefónu na výslovnú akciu používateľa pri fotografovaní merača pre lokálne OCR.
 - Žiadne súkromné osobné účty alebo súkromné výdavky členov.
 - Žiadne platené externé AI/OCR API bez výslovného schválenia.
+
