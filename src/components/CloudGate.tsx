@@ -1,11 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
-import { supabase } from '../lib/supabase'
+import { inviteCallbackAtLoad, supabase } from '../lib/supabase'
 
-const inviteCallbackAtLoad = typeof window !== 'undefined' && (
-  new URLSearchParams(window.location.hash.slice(1)).get('type') === 'invite' ||
-  new URLSearchParams(window.location.search).get('accept-invite') === '1'
-)
+const shouldAcceptInvite = inviteCallbackAtLoad || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('accept-invite') === '1')
 
 type Family = { id: string; name: string }
 type FamilyRequest = { id: string; family_name: string; status: 'pending' | 'approved' | 'rejected'; created_at: string }
@@ -155,7 +152,7 @@ export function CloudGate({ children }: { children: ReactNode }) {
   const [familyLoading, setFamilyLoading] = useState(false)
   const [familyError, setFamilyError] = useState('')
   const [refresh, setRefresh] = useState(0)
-  const [acceptInvite, setAcceptInvite] = useState(inviteCallbackAtLoad)
+  const [acceptInvite, setAcceptInvite] = useState(shouldAcceptInvite)
   const userIdRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -236,5 +233,4 @@ export function CloudGate({ children }: { children: ReactNode }) {
   if (!family) return <AuthFrame><RequestFamily user={session.user} request={familyRequest} onRefresh={refreshFamilies} /></AuthFrame>
   return <CloudContext.Provider value={{ client: supabase, user: session.user, family, families, isSystemAdmin, selectFamily, refreshFamilies }}>{children}</CloudContext.Provider>
 }
-
 
