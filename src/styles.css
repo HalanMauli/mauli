@@ -399,6 +399,13 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .floor-tab { padding: 9px 15px; border: 1px solid #e1e4da; border-radius: 9px; background: white; color: #717669; cursor: pointer; font-size: 11px; }
 .floor-tab--active { border-color: #cfd8c5; background: #edf1e8; color: var(--green-dark); font-weight: 700; }
 .area-manager { margin-bottom: 14px; }
+.plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 10px; }
+.plan-actions .upload-plan { margin-top: 0; }
+.floor-drawing { display: grid; gap: 9px; margin: 12px 0; }
+.floor-drawing-canvas { display: block; width: 100%; aspect-ratio: 10 / 7; border: 1px solid #dfe4d8; border-radius: 10px; background: white; cursor: crosshair; touch-action: none; }
+.drawing-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.drawing-controls > span { margin-right: auto; color: #64705b; font-size: 10px; }
+.drawing-controls .primary-button, .plan-actions .secondary-button { min-height: 36px; }
 .area-create-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, .7fr) auto; align-items: end; gap: 12px; }
 .area-create-form label, .role-editor form > label, .invite-link label { display: grid; gap: 7px; color: #5d6256; font-size: 11px; font-weight: 600; }
 .area-create-form input, .area-create-form select, .role-editor form > label input, .family-member-row select, .invite-link input { min-height: 40px; padding: 0 11px; border: 1px solid #e1e4da; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12px; }

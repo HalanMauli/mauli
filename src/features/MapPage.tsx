@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent, type MouseEvent } from 'react'
+import { useEffect, useState, type FormEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useCloudSession } from '../components/CloudGate'
 
 type Area = { id: string; name: string; area_type: 'floor' | 'room' | 'outside' | 'other' }
 type Plan = { id: string; area_id: string | null; floor_label: string; stored_file_id: string; object_path: string; url: string; image_width: number | null; image_height: number | null }
 type Marker = { id: string; property_plan_id: string; x_fraction: number; y_fraction: number; label: string }
+type Point = { x: number; y: number }
+type Wall = { from: Point; to: Point }
 const areaTypes: { value: Area['area_type']; label: string }[] = [{ value: 'other', label: 'Celý dom / objekt' }, { value: 'floor', label: 'Podlažie' }, { value: 'room', label: 'Miestnosť' }, { value: 'outside', label: 'Exteriér' }]
 
 export default function MapPage() {
@@ -18,6 +20,10 @@ export default function MapPage() {
   const [pendingPoint, setPendingPoint] = useState<{ x: number; y: number } | null>(null)
   const [demoUrl, setDemoUrl] = useState('')
   const [label, setLabel] = useState('')
+  const [drawing, setDrawing] = useState(false)
+  const [walls, setWalls] = useState<Wall[]>([])
+  const [lineStart, setLineStart] = useState<Point | null>(null)
+  const [linePreview, setLinePreview] = useState<Point | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -31,7 +37,7 @@ export default function MapPage() {
       if (!property.data) { if (active) { setPropertyId(''); setAreas([]); setPlans([]); setMarkers([]) }; return }
       const [areasResult, plansResult, markersResult] = await Promise.all([
         cloud.client.from('property_areas').select('id,name,area_type').eq('family_id', cloud.family.id).eq('property_id', property.data.id).order('created_at'),
-        cloud.client.from('property_plans').select('id,area_id,floor_label,stored_file_id,image_width,image_height,stored_files(object_path)').eq('family_id', cloud.family.id).eq('property_id', property.data.id).order('created_at'),
+        cloud.client.from('property_plans').select('id,area_id,floor_label,stored_file_id,image_width,image_height,stored_files(object_path)').eq('family_id', cloud.family.id).eq('property_id', property.data.id).order('created_at', { ascending: false }),
         cloud.client.from('property_plan_markers').select('id,property_plan_id,x_fraction,y_fraction,label').eq('family_id', cloud.family.id).eq('property_id', property.data.id),
       ])
       if (areasResult.error) throw areasResult.error
@@ -46,7 +52,8 @@ export default function MapPage() {
       }))
       if (!active) return
       const loadedAreas = (areasResult.data ?? []) as Area[]
-      const legacyAreas = hydrated.filter((plan) => !plan.area_id && !loadedAreas.some((area) => area.name === plan.floor_label)).map((plan) => ({ id: `legacy:${plan.floor_label}`, name: plan.floor_label, area_type: 'floor' as const }))
+      const legacyLabels = [...new Set(hydrated.filter((plan) => !plan.area_id && !loadedAreas.some((area) => area.name === plan.floor_label)).map((plan) => plan.floor_label))]
+      const legacyAreas = legacyLabels.map((name) => ({ id: `legacy:${name}`, name, area_type: 'floor' as const }))
       setPropertyId(property.data.id); setAreas([...loadedAreas, ...legacyAreas]); setPlans(hydrated); setMarkers((markersResult.data ?? []) as Marker[])
       setAreaId((prev) => prev || (areasResult.data?.[0]?.id ?? ''))
     })().catch(() => { if (active) setError('Pôdorys alebo miestnosti sa nepodarilo načítať. Over oprávnenia a súkromné úložisko.') })
@@ -123,12 +130,12 @@ export default function MapPage() {
     try {
       const row = { id: crypto.randomUUID(), property_plan_id: current.id, x_fraction: pendingPoint.x, y_fraction: pendingPoint.y, label: label.trim() }
       if (cloud) {
-        const saved = await cloud.client.from('property_plan_markers').insert({ family_id: cloud.family.id, property_id: propertyId, area_id: current.area_id, ...row }).select('id,property_plan_id,x_fraction,y_fraction,label').single()
+        const saved = await cloud.client.from('property_plan_markers').insert({ family_id: cloud.family.id, property_id: propertyId, area_id: current.area_id, property_plan_id: row.property_plan_id, x_fraction: row.x_fraction, y_fraction: row.y_fraction, label: row.label }).select('id,property_plan_id,x_fraction,y_fraction,label').single()
         if (saved.error) throw saved.error
         row.id = saved.data.id
       }
       setMarkers((items) => [...items, row]); setPendingPoint(null); setLabel('')
-    } catch { setError('Bod sa nepodarilo uložiť. Potrebuješ oprávnenie na vytváranie alebo úpravu pôdorysov.') }
+    } catch (err) { const detail = err instanceof Error ? ` (${err.message})` : ''; setError(`Bod sa nepodarilo uložiť. Skontroluj oprávnenia a skús to znova.${detail}`) }
     finally { setBusy(false) }
   }
   const deletePlan = async () => {
@@ -146,6 +153,63 @@ export default function MapPage() {
     } catch { setError('Pôdorys sa nepodarilo úplne vymazať. Over oprávnenie properties.delete a skús to znova.') }
     finally { setBusy(false) }
   }
+  const deleteArea = async () => {
+    if (!currentArea) return
+    const linkedPlans = plans.filter((plan) => plan.area_id === currentArea.id || (isLegacyArea && !plan.area_id && plan.floor_label === currentArea.name))
+    const linkedPoints = markers.filter((marker) => linkedPlans.some((plan) => plan.id === marker.property_plan_id))
+    const detail = linkedPlans.length ? ` Spolu s tým sa vymaže ${linkedPlans.length} pôdorys(y) a ${linkedPoints.length} označených bod(ov).` : ''
+    if (!window.confirm(`Naozaj vymazať priestor „${currentArea.name}“?${detail}`)) return
+    setBusy(true); setError(''); setMessage('')
+    try {
+      if (cloud) {
+        for (const plan of linkedPlans) {
+          const removedPlan = await cloud.client.from('property_plans').delete().eq('family_id', cloud.family.id).eq('id', plan.id).select('stored_file_id').single()
+          if (removedPlan.error) throw removedPlan.error
+          const removedFile = await cloud.client.from('stored_files').delete().eq('family_id', cloud.family.id).eq('id', removedPlan.data.stored_file_id).select('object_path').single()
+          if (removedFile.error) throw removedFile.error
+          const storageResult = await cloud.client.storage.from('family-private').remove([removedFile.data.object_path])
+          if (storageResult.error) throw storageResult.error
+        }
+        if (!isLegacyArea) {
+          const removedArea = await cloud.client.from('property_areas').delete().eq('family_id', cloud.family.id).eq('property_id', propertyId).eq('id', currentArea.id)
+          if (removedArea.error) throw removedArea.error
+        }
+      }
+      setPlans((items) => items.filter((plan) => !linkedPlans.some((linked) => linked.id === plan.id)))
+      setMarkers((items) => items.filter((marker) => !linkedPoints.some((linked) => linked.id === marker.id)))
+      const remaining = areas.filter((area) => area.id !== currentArea.id)
+      setAreas(remaining); setAreaId(remaining[0]?.id ?? ''); setPendingPoint(null); setDemoUrl(''); setDrawing(false)
+      setMessage(`Priestor „${currentArea.name}“ bol vymazaný${detail ? ' spolu s pôdorysom a bodmi' : ''}.`)
+    } catch (err) {
+      const detailError = err instanceof Error ? ` (${err.message})` : ''
+      setError(`Priestor sa nepodarilo úplne vymazať. Over oprávnenie properties.delete.${detailError}`)
+    }
+    finally { setBusy(false) }
+  }
+  const pointFromSvg = (event: ReactPointerEvent<SVGSVGElement>): Point => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return { x: Math.max(0, Math.min(1000, (event.clientX - rect.left) / rect.width * 1000)), y: Math.max(0, Math.min(700, (event.clientY - rect.top) / rect.height * 700)) }
+  }
+  const drawClick = (event: React.PointerEvent<SVGSVGElement>) => {
+    const point = pointFromSvg(event)
+    if (!lineStart) { setLineStart(point); setLinePreview(point) }
+    else { setWalls((items) => [...items, { from: lineStart, to: point }]); setLineStart(null); setLinePreview(null) }
+  }
+  const saveDrawing = async () => {
+    if (!walls.length || !currentArea) return
+    const lineSvg = walls.map((line) => `<line x1="${line.from.x}" y1="${line.from.y}" x2="${line.to.x}" y2="${line.to.y}" stroke="#34402f" stroke-width="8" stroke-linecap="square"/>`).join('')
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="840" viewBox="0 0 1000 700"><rect width="1000" height="700" fill="#fff"/><defs><pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M 25 0 L 0 0 0 25" fill="none" stroke="#e9ede4" stroke-width="1"/></pattern></defs><rect width="1000" height="700" fill="url(#grid)"/>${lineSvg}</svg>`
+    try {
+      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+      const image = new Image(); image.src = url; await image.decode()
+      const canvas = document.createElement('canvas'); canvas.width = 1200; canvas.height = 840
+      const context = canvas.getContext('2d'); if (!context) throw new Error('Canvas nie je dostupný')
+      context.drawImage(image, 0, 0); URL.revokeObjectURL(url)
+      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error('PNG sa nepodarilo vytvoriť')), 'image/png'))
+      await upload(new File([blob], `${currentArea.name}.png`, { type: 'image/png' }))
+      setDrawing(false); setWalls([]); setLineStart(null)
+    } catch { setError('Nakreslený pôdorys sa nepodarilo pripraviť. Skús to znova.') }
+  }
 
   return <>
     <header className="page-title"><div><p className="date-label">NEHNUTEĽNOSŤ</p><h1>Mapa domova</h1><p className="welcome-copy">Vytvor si ľubovoľné priestory – celý dom, podlažie, miestnosť aj exteriér.</p></div><span className="demo-label">{cloud ? 'SÚKROMNÉ' : 'UKÁŽKA'}</span></header>
@@ -154,8 +218,9 @@ export default function MapPage() {
     {areas.length > 0 && <div className="floor-tabs" role="tablist" aria-label="Priestory">{areas.map((area) => <button key={area.id} type="button" role="tab" aria-selected={areaId === area.id} className={areaId === area.id ? 'floor-tab floor-tab--active' : 'floor-tab'} onClick={() => { setAreaId(area.id); setPendingPoint(null); setDemoUrl('') }}>{area.name}</button>)}</div>}
     <div className="map-layout">
       <section className="card floor-plan"><div className="section-heading"><h2>{currentArea?.name ?? 'Vyber priestor'}</h2><span className="demo-label">{current || demoUrl ? 'PÔDORYS' : 'BEZ PLÁNU'}</span></div>
+        {drawing && <div className="floor-drawing"><p className="card-subtitle">Klikni na začiatok a koniec každej rovnej steny. Na mriežke môžeš kresliť aj priečky.</p><svg className="floor-drawing-canvas" viewBox="0 0 1000 700" onPointerDown={drawClick} onPointerMove={(event) => lineStart && setLinePreview(pointFromSvg(event))} role="application" aria-label="Kreslenie rovných stien"><defs><pattern id="draw-grid" width="25" height="25" patternUnits="userSpaceOnUse"><path d="M 25 0 L 0 0 0 25" fill="none" stroke="#e1e7db" strokeWidth="1" /></pattern></defs><rect width="1000" height="700" fill="#fff" /><rect width="1000" height="700" fill="url(#draw-grid)" />{walls.map((line, index) => <line key={index} x1={line.from.x} y1={line.from.y} x2={line.to.x} y2={line.to.y} stroke="#34402f" strokeWidth="8" strokeLinecap="square" />)}{lineStart && <circle cx={lineStart.x} cy={lineStart.y} r="8" fill="#b9855c" />}{lineStart && linePreview && <line x1={lineStart.x} y1={lineStart.y} x2={linePreview.x} y2={linePreview.y} stroke="#71845d" strokeWidth="5" strokeDasharray="10 8" />}</svg><div className="drawing-controls"><span>{walls.length} stien · {lineStart ? 'vyber koniec steny' : 'vyber začiatok steny'}</span><button type="button" className="text-button" onClick={() => { setWalls((items) => items.slice(0, -1)); setLineStart(null) }} disabled={!walls.length}>Späť</button><button type="button" className="text-button" onClick={() => { setWalls([]); setLineStart(null) }} disabled={!walls.length}>Vymazať čiary</button><button type="button" className="primary-button" onClick={() => void saveDrawing()} disabled={busy || !walls.length}>{busy ? 'Ukladám…' : 'Uložiť pôdorys'}</button><button type="button" className="text-button" onClick={() => { setDrawing(false); setWalls([]); setLineStart(null) }}>Zrušiť</button></div></div>}
         {(current?.url || demoUrl) ? <div className="plan-image-wrap" onClick={addMarker} role="button" tabIndex={0} aria-label="Kliknutím pridaj bod do pôdorysu"><img className="plan-image" src={current?.url ?? demoUrl} alt={`Pôdorys ${currentArea?.name ?? ''}`} />{currentMarkers.map((marker) => <span className="plan-marker" key={marker.id} style={{ left: `${Number(marker.x_fraction) * 100}%`, top: `${Number(marker.y_fraction) * 100}%` }} title={marker.label}>{marker.label}</span>)}</div> : <div className="plan-empty"><span>⌂</span><strong>{currentArea ? `Pôdorys pre „${currentArea.name}“ ešte nie je nahratý` : 'Najprv pridaj vlastný priestor'}</strong><small>Obrázok sa uloží iba do súkromného rodinného úložiska.</small></div>}
-        <label className="upload-plan">{busy ? 'Nahrávam pôdorys…' : `Nahrať pôdorys${currentArea ? ` · ${currentArea.name}` : ''}`}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void upload(event.target.files?.[0] ?? null)} disabled={busy || (!currentArea && Boolean(cloud))} /></label>
+        <div className="plan-actions"><label className="upload-plan">{busy ? 'Nahrávam pôdorys…' : `Nahrať pôdorys${currentArea ? ` · ${currentArea.name}` : ''}`}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void upload(event.target.files?.[0] ?? null)} disabled={busy || (!currentArea && Boolean(cloud))} /></label><button className="secondary-button" type="button" onClick={() => { setDrawing((value) => !value); setWalls([]); setLineStart(null) }} disabled={busy || !currentArea}>{drawing ? 'Zavrieť kreslenie' : 'Nakresliť pôdorys'}</button>{currentArea && <button className="text-button danger-text" type="button" onClick={() => void deleteArea()} disabled={busy}>Vymazať priestor</button>}</div>
         {current && <button className="text-button danger-text plan-delete-button" type="button" onClick={() => void deletePlan()} disabled={busy}>Vymazať tento pôdorys</button>}
         {(current || demoUrl) && <p className="card-footnote">Kliknutím na pôdorys pridaj označený bod. Obrázok sa nepridáva do verejného repozitára.</p>}
       </section>
