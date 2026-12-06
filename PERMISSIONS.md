@@ -68,6 +68,14 @@ Prístup k príjmom nesmie vyplývať automaticky z administrátorskej roly.
 - Edge Functions, ak budú použité, musia kontrolovať používateľa a oprávnenia; nesmú bez kontroly používať service role.
 - Nepovoliť klientovi obísť pravidlá cez priame API volania.
 
+## Nástenka a odpočítavanie
+
+- Čítanie a zobrazovanie nástenky vyžaduje `dashboard.read`; záznamy sa zobrazujú všetkým členom s týmto oprávnením. Zoznam adresátov je označenie určenia odkazu, nie samostatná hranica prístupu.
+- Pridanie odkazu vyžaduje `dashboard.create`, úprava textu a miniatúry `dashboard.update`, odstránenie odkazu `dashboard.delete`.
+- Súkromné miniatúry kontrolujú rovnaké rodinné oprávnenie aj v Storage. Nahratie a vymazanie miniatúry povoľuje `dashboard.update` (pri vymazaní odkazu aj `dashboard.delete`); verejné URL sa nevytvárajú.
+- Výber udalostí na dashboarde je osobný pre prihláseného člena. Vyžaduje `dashboard.update` a `calendar.read`; RLS nedovolí čítať ani meniť výber iného používateľa.
+- Mená aktívnych členov pre adresátov a autora poskytuje `get_board_family_members(uuid)` po kontrole `dashboard.read`; RPC vracia iba ID člena a zobrazované meno.
+
 ## Testovacie scenáre
 
 1. Člen rodiny A sa pokúsi načítať záznam rodiny B.
@@ -84,3 +92,4 @@ Prístup k príjmom nesmie vyplývať automaticky z administrátorskej roly.
 ## Povinné rozhodnutie pred implementáciou
 
 Codex musí predložiť konkrétny RLS model vrátane pomocných SQL funkcií, ochrany pred rekurziou a testov. Neimplementovať bezpečnostný model iba na základe UI kontrol.
+

@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCloudSession } from '../components/CloudGate'
+
+type EventItem = { id: string; title: string; startsAt: string }
+type Member = { id: string; displayName: string }
+type Post = { id: string; family_id?: string; title: string; body: string; created_by: string; created_at: string; updated_at?: string; image_file_id: string | null; recipients: string[]; imageUrl?: string }
+type FileRow = { id: string; object_path: string; size_bytes: number; created_at: string }
+const bucket = 'family-private'
+const demoPostsKey = 'mauli.family-board.v1'
+const eventSelectionKey = 'mauli.dashboard-events.v1'
+
+function displayDate(value: string) { return new Date(value).toLocaleString('sk-SK', { dateStyle: 'medium', timeStyle: 'short' }) }
+function readLocalPosts(): Post[] {
+  try { const data = localStorage.getItem(demoPostsKey); return data ? JSON.parse(data) as Post[] : [] } catch { return [] }
+}
+function readSelectedEvents(userId: string) {
+  try { const data = JSON.parse(localStorage.getItem(eventSelectionKey) ?? '{}') as Record<string, string[]>; return data[userId] ?? [] } catch { return [] }
+}
+function formatCountdown(target: string, now: number) {
+  const delta = Math.max(0, new Date(target).getTime() - now)
+  const days = Math.floor(delta / 86400000)
+  const hours = Math.floor(delta / 3600000) % 24
+  const minutes = Math.floor(delta / 60000) % 60
+  const seconds = Math.floor(delta / 1000) % 60
+  return days ? `${days} d ${hours} h ${minutes} min` : `${hours} h ${minutes} min ${seconds} s`
+}
+
+export function DashboardCountdown({ events }: { events: EventItem[] }) {
+  const cloud = useCloudSession()
+  const [selected, setSelected] = useState<string[]>([])
+  const [now, setNow] = useState(Date.now())
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState('')
+  const userId = cloud?.user.id ?? 'demo'
+  const upcoming = useMemo(() => events.filter((event) => new Date(event.startsAt).getTime() > Date.now()).sort((a, b) => a.startsAt.localeCompare(b.startsAt)), [events])
+
+  useEffect(() => {
+    let active = true
+    if (!cloud) { setSelected(readSelectedEvents(userId)); return }
+    void cloud.client.from('member_dashboard_events').select('event_id').eq('family_id', cloud.family.id).eq('user_id', cloud.user.id)
+      .then(({ data, error: loadError }) => { if (!active) return; if (loadError) setError('Výber udalostí sa nepodarilo načítať.'); else setSelected((data ?? []).map((row) => row.event_id)) })
+    return () => { active = false }
+  }, [cloud?.family.id, cloud?.user.id])
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer) }, [])
+
+  const toggle = async (id: string) => {
+    const next = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]
+    setError('')
+    if (cloud) {
+      if (next.includes(id)) {
+        const { error: saveError } = await cloud.client.from('member_dashboard_events').insert({ family_id: cloud.family.id, user_id: cloud.user.id, event_id: id })
+        if (saveError && saveError.code !== '23505') { setError('Udalosť sa nepodarilo pridať na nástenku.'); return }
+      } else {
+        const { error: saveError } = await cloud.client.from('member_dashboard_events').delete().eq('family_id', cloud.family.id).eq('user_id', cloud.user.id).eq('event_id', id)
+        if (saveError) { setError('Udalosť sa nepodarilo odobrať z nástenky.'); return }
+      }
+    } else {
+      try { const saved = JSON.parse(localStorage.getItem(eventSelectionKey) ?? '{}') as Record<string, string[]>; localStorage.setItem(eventSelectionKey, JSON.stringify({ ...saved, [userId]: next })) } catch { setError('Výber sa nepodarilo uložiť v tomto prehliadači.'); return }
+    }
+    setSelected(next)
+  }
+  const selectedEvents = upcoming.filter((event) => selected.includes(event.id))
+  return <article className="card countdown-card">
+    <div className="section-heading"><h2>Čoskoro nás čaká</h2><button className="text-button" type="button" onClick={() => setOpen((value) => !value)}>{open ? 'Hotovo' : 'Vybrať udalosti'}</button></div>
+    <p className="card-subtitle">Na dashboard si môžeš pripnúť viac rodinných udalostí.</p>
+    {open && <div className="countdown-picker">{upcoming.length ? upcoming.map((event) => <label className="countdown-option" key={event.id}><input type="checkbox" checked={selected.includes(event.id)} onChange={() => void toggle(event.id)} /><span><strong>{event.title}</strong><small>{displayDate(event.startsAt)}</small></span></label>) : <p className="empty-note">Najprv pridaj udalosť do kalendára.</p>}</div>}
+    {selectedEvents.length ? <ul className="countdown-list">{selectedEvents.map((event) => <li key={event.id}><span><strong>{event.title}</strong><small>{displayDate(event.startsAt)}</small></span><b>{formatCountdown(event.startsAt, now)}</b></li>)}</ul> : <p className="empty-note">Zatiaľ nemáš vybraté žiadne blížiace sa udalosti.</p>}
+    {error && <p className="auth-error" role="status">{error}</p>}
+  </article>
+}
+
+async function prepareThumbnail(file: File): Promise<Blob> {
+  if (!file.type.startsWith('image/')) throw new Error('Vyber obrázok.')
+  const image = await createImageBitmap(file)
+  const scale = Math.min(1, 480 / Math.max(image.width, image.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Obrázok sa nepodarilo spracovať.')
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height); image.close()
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.78))
+  if (!blob) throw new Error('Miniatúru sa nepodarilo pripraviť.')
+  if (blob.size > 400 * 1024) throw new Error('Obrázok je príliš veľký aj po zmenšení. Skús inú fotografiu.')
+  return blob
+}
+function blobToDataUrl(blob: Blob) {
+  return new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Miniatúru sa nepodarilo načítať.')); reader.onerror = () => reject(new Error('Miniatúru sa nepodarilo načítať.')); reader.readAsDataURL(blob) })
+}
+
+export default function FamilyBoard() {
+  const cloud = useCloudSession()
+  const [posts, setPosts] = useState<Post[]>([])
+  const [members, setMembers] = useState<Member[]>([])
+  const [files, setFiles] = useState<FileRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [editing, setEditing] = useState<Post | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('')
+    if (!cloud) {
+      const local = readLocalPosts()
+      setPosts(local); setMembers([{ id: 'demo-matej', displayName: 'Správca domácnosti' }, { id: 'demo-rodina', displayName: 'Člen rodiny' }]); setFiles([]); setLoading(false); return
+    }
+    const [{ data: rows, error: postsError }, { data: fileRows, error: filesError }, roster] = await Promise.all([
+      cloud.client.from('family_board_posts').select('id,title,body,created_by,created_at,updated_at,image_file_id,family_board_recipients(member_id)').eq('family_id', cloud.family.id).order('created_at', { ascending: false }),
+      cloud.client.from('stored_files').select('id,object_path,size_bytes,created_at').eq('family_id', cloud.family.id).eq('module_key', 'dashboard').eq('purpose', 'family_board_thumbnail').order('created_at', { ascending: false }),
+      cloud.client.rpc('get_board_family_members', { p_family_id: cloud.family.id }),
+    ])
+    if (postsError || filesError || roster.error) { setError('Nástenku sa nepodarilo načítať. Skontroluj migráciu a oprávnenia.'); setLoading(false); return }
+    const fileMap = new Map((fileRows ?? []).map((file) => [file.id, file as FileRow]))
+    const signed = await Promise.all((rows ?? []).map(async (row) => {
+      const imageFile = row.image_file_id ? fileMap.get(row.image_file_id) : undefined
+      if (!imageFile) return { ...row, recipients: (row.family_board_recipients ?? []).map((item: { member_id: string }) => item.member_id) } as Post
+      const { data } = await cloud.client.storage.from(bucket).createSignedUrl(imageFile.object_path, 3600)
+      return { ...row, recipients: (row.family_board_recipients ?? []).map((item: { member_id: string }) => item.member_id), imageUrl: data?.signedUrl } as Post
+    }))
+    setPosts(signed); setFiles((fileRows ?? []) as FileRow[]); setMembers((roster.data ?? []).map((member: { member_id: string; display_name: string }) => ({ id: member.member_id, displayName: member.display_name }))); setLoading(false)
+  }, [cloud?.family.id, cloud?.user.id])
+
+  useEffect(() => { void load() }, [load])
+  const memberNames = useMemo(() => new Map(members.map((member) => [member.id, member.displayName])), [members])
+
+  const uploadImage = async (file: File) => {
+    if (!cloud) return null
+    const blob = await prepareThumbnail(file)
+    const id = crypto.randomUUID(); const path = `${cloud.family.id}/dashboard/${id}.jpg`
+    const { error: uploadError } = await cloud.client.storage.from(bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: false })
+    if (uploadError) throw uploadError
+    const { data, error: insertError } = await cloud.client.from('stored_files').insert({ family_id: cloud.family.id, bucket_id: bucket, object_path: path, module_key: 'dashboard', purpose: 'family_board_thumbnail', mime_type: 'image/jpeg', size_bytes: blob.size }).select('id').single()
+    if (insertError) { await cloud.client.storage.from(bucket).remove([path]); throw insertError }
+    return { id: data.id as string, path, size: blob.size }
+  }
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); const form = event.currentTarget; const data = new FormData(form)
+    const title = String(data.get('title') ?? '').trim(); const body = String(data.get('body') ?? '').trim()
+    const recipients = data.getAll('recipients').map(String).filter((id) => memberNames.has(id))
+    const image = data.get('image'); const imageFile = image instanceof File && image.size ? image : null
+    if (!title || !body) return
+    setBusy(true); setError('')
+    try {
+      if (!cloud) {
+        const demoImage = imageFile ? await blobToDataUrl(await prepareThumbnail(imageFile)) : data.get('removeImage') === 'on' ? undefined : editing?.imageUrl
+        const next: Post = editing ? { ...editing, title, body, updated_at: new Date().toISOString(), recipients, imageUrl: demoImage } : { id: crypto.randomUUID(), title, body, created_by: 'demo-matej', created_at: new Date().toISOString(), image_file_id: null, recipients, imageUrl: demoImage }
+        const all = editing ? posts.map((post) => post.id === editing.id ? next : post) : [next, ...posts]
+        localStorage.setItem(demoPostsKey, JSON.stringify(all)); setPosts(all)
+      } else {
+        let uploaded: { id: string; path: string; size: number } | null = null
+        if (imageFile) uploaded = await uploadImage(imageFile)
+        const imageId = uploaded?.id ?? (data.get('removeImage') === 'on' ? null : editing?.image_file_id ?? null)
+        if (editing) {
+          const { error: updateError } = await cloud.client.from('family_board_posts').update({ title, body, image_file_id: imageId, updated_at: new Date().toISOString() }).eq('id', editing.id).eq('family_id', cloud.family.id)
+          if (updateError) { if (uploaded) { await cloud.client.storage.from(bucket).remove([uploaded.path]); await cloud.client.from('stored_files').delete().eq('id', uploaded.id) } throw updateError }
+          await cloud.client.from('family_board_recipients').delete().eq('post_id', editing.id).eq('family_id', cloud.family.id)
+          if (recipients.length) { const { error: recipientError } = await cloud.client.from('family_board_recipients').insert(recipients.map((member_id) => ({ family_id: cloud.family.id, post_id: editing.id, member_id }))); if (recipientError) throw recipientError }
+          const replaced = uploaded ? files.find((item) => item.id === editing.image_file_id) : data.get('removeImage') === 'on' ? files.find((item) => item.id === editing.image_file_id) : undefined
+          if (replaced) { const { error: storageError } = await cloud.client.storage.from(bucket).remove([replaced.object_path]); if (!storageError) await cloud.client.from('stored_files').delete().eq('id', replaced.id) }
+        } else {
+          const { data: created, error: insertError } = await cloud.client.from('family_board_posts').insert({ family_id: cloud.family.id, title, body, image_file_id: imageId }).select('id').single()
+          if (insertError) { if (uploaded) { await cloud.client.storage.from(bucket).remove([uploaded.path]); await cloud.client.from('stored_files').delete().eq('id', uploaded.id) } throw insertError }
+          if (recipients.length) { const { error: recipientError } = await cloud.client.from('family_board_recipients').insert(recipients.map((member_id) => ({ family_id: cloud.family.id, post_id: created.id, member_id }))); if (recipientError) throw recipientError }
+        }
+        await load()
+      }
+      form.reset(); setEditing(null)
+    } catch (reason) { setError(reason instanceof Error ? `Záznam sa nepodarilo uložiť: ${reason.message}` : 'Záznam sa nepodarilo uložiť.') }
+    finally { setBusy(false) }
+  }
+
+  const deletePost = async (post: Post) => {
+    if (!window.confirm(`Naozaj odstrániť odkaz „${post.title}“ aj jeho obrázok?`)) return
+    setBusy(true); setError('')
+    try {
+      if (!cloud) { const all = posts.filter((item) => item.id !== post.id); localStorage.setItem(demoPostsKey, JSON.stringify(all)); setPosts(all) }
+      else {
+        const imageFile = files.find((file) => file.id === post.image_file_id)
+        const { error: deleteError } = await cloud.client.from('family_board_posts').delete().eq('id', post.id).eq('family_id', cloud.family.id)
+        if (deleteError) throw deleteError
+        if (imageFile) { const { error: storageError } = await cloud.client.storage.from(bucket).remove([imageFile.object_path]); if (storageError) throw new Error('Odkaz bol odstránený, ale obrázok zostal na serveri. Odstráň ho v správe miniatúr.'); const { error: metadataError } = await cloud.client.from('stored_files').delete().eq('id', imageFile.id); if (metadataError) throw new Error('Obrázok bol odstránený zo Storage, metadáta sa nepodarilo upratať.') }
+        await load()
+      }
+      if (editing?.id === post.id) setEditing(null)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Odkaz sa nepodarilo odstrániť.') }
+    finally { setBusy(false) }
+  }
+
+  const removeThumbnail = async (file: FileRow) => {
+    setBusy(true); setError('')
+    try {
+      if (!cloud) return
+      const parent = posts.find((post) => post.image_file_id === file.id)
+      if (parent) { const { error: updateError } = await cloud.client.from('family_board_posts').update({ image_file_id: null }).eq('id', parent.id).eq('family_id', cloud.family.id); if (updateError) throw updateError }
+      const { error: storageError } = await cloud.client.storage.from(bucket).remove([file.object_path]); if (storageError) throw storageError
+      const { error: metadataError } = await cloud.client.from('stored_files').delete().eq('id', file.id); if (metadataError) throw metadataError
+      await load()
+    } catch (reason) { setError(reason instanceof Error ? `Miniatúru sa nepodarilo odstrániť: ${reason.message}` : 'Miniatúru sa nepodarilo odstrániť.') }
+    finally { setBusy(false) }
+  }
+
+  return <>
+    <section className="page-title"><div><p className="date-label">RODINNÝ PRIESTOR</p><h1>Nástenka</h1><p className="welcome-copy">Odkazy a malé pozdravy pre celú rodinu. Uvidia ich členovia s prístupom k dashboardu.</p></div></section>
+    <div className="board-layout">
+      <section className="card page-card"><div className="section-heading"><h2>Rodinné odkazy</h2><span className="demo-label">{cloud ? 'SÚKROMNÉ' : 'DEMO'}</span></div>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        {loading ? <p className="empty-note">Načítavam nástenku…</p> : posts.length ? <ul className="board-list">{posts.map((post) => <li className="board-post" key={post.id}>
+          {post.imageUrl && <a className="board-post__image" href={post.imageUrl} target="_blank" rel="noreferrer"><img src={post.imageUrl} alt={`Miniatúra: ${post.title}`} /></a>}
+          <div className="board-post__content"><div className="board-post__meta"><strong>{memberNames.get(post.created_by) ?? 'Člen rodiny'}</strong><time>{displayDate(post.created_at)}{post.updated_at && post.updated_at !== post.created_at ? ' · upravené' : ''}</time></div><h3>{post.title}</h3><p>{post.body}</p><small>Pre: {post.recipients.length ? post.recipients.map((id) => memberNames.get(id) ?? 'Člen rodiny').join(', ') : 'všetkých členov rodiny'}</small></div>
+          <div className="board-post__actions"><button className="text-button" type="button" onClick={() => setEditing(post)}>Upraviť</button><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void deletePost(post)}>Vymazať</button></div>
+        </li>)}</ul> : <p className="empty-note">Zatiaľ tu nie je odkaz. Pridaj prvý pozdrav alebo poznámku.</p>}
+      </section>
+      <form className="card form-card board-form" onSubmit={(event) => void submit(event)}>
+        <h2>{editing ? 'Upraviť odkaz' : 'Nový odkaz'}</h2><p className="card-subtitle">Môžeš vybrať viacerých adresátov a pridať malú fotku.</p>
+        <label>Nadpis<input key={`title-${editing?.id ?? 'new'}`} name="title" defaultValue={editing?.title ?? ''} maxLength={100} placeholder="Napríklad Dobré ráno" required /></label>
+        <label>Odkaz<textarea key={`body-${editing?.id ?? 'new'}`} name="body" defaultValue={editing?.body ?? ''} maxLength={1200} rows={4} placeholder="Čo chceš rodine povedať?" required /></label>
+        <fieldset key={editing?.id ?? 'new'}><legend>Komu je určený?</legend>{members.map((member) => <label className="recipient-option" key={member.id}><input type="checkbox" name="recipients" value={member.id} defaultChecked={editing?.recipients.includes(member.id) ?? false} />{member.displayName}</label>)}</fieldset>
+        <label>Miniatúra<input name="image" type="file" accept="image/*" capture="environment" /><small>Automaticky zmenšíme obrázok na max. 480 px. Ukladá sa súkromne.</small></label>
+        {editing?.imageUrl && <label className="recipient-option"><input name="removeImage" type="checkbox" />Odstrániť existujúcu fotku pri uložení</label>}
+        <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Ukladám…' : editing ? 'Uložiť zmeny' : 'Pridať na nástenku'}</button>
+        {editing && <button className="text-button" type="button" onClick={() => setEditing(null)}>Zrušiť úpravy</button>}
+      </form>
+      {cloud && <section className="card page-card thumbnail-manager"><div className="section-heading"><h2>Správa miniatúr</h2><span className="demo-label">{files.length} obrázkov</span></div><p className="card-subtitle">Spolu {(files.reduce((sum, file) => sum + file.size_bytes, 0) / 1024).toFixed(0)} kB v súkromnom úložisku.</p>
+        {files.length ? <ul className="thumbnail-list">{files.map((file) => { const post = posts.find((item) => item.image_file_id === file.id); return <li key={file.id}><span>{post?.title ?? 'Nepoužitá miniatúra'} · {(file.size_bytes / 1024).toFixed(0)} kB</span><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void removeThumbnail(file)}>Vymazať obrázok</button></li> })}</ul> : <p className="empty-note">Zatiaľ nie sú uložené žiadne miniatúry.</p>}
+      </section>}
+    </div>
+  </>
+}
+

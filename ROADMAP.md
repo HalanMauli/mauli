@@ -26,6 +26,7 @@
 - [x] Opakované denné a týždenné úlohy s oddelenými výskytmi
 - [x] Nahratie pôdorysov 1. NP a 2. NP do súkromného Storage a interaktívne body
 - [x] Pozývanie ďalších členov a nastavenie oprávnení z používateľského rozhrania
+- [x] Rodinná nástenka s adresátmi, súkromnými miniatúrami a výberom odpočítavania na dashboarde
 - [ ] Financie, sporenie, sklad, zariadenia, vozidlá, záhrada, recepty a dokumenty
 - [ ] Bezpečnostné a mobilné testy s vytvorenými účtami a reálnymi fotografiami meračov
 

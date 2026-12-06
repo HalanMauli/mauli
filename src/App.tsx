@@ -4,9 +4,10 @@ import ConsumptionPage from './features/ConsumptionPage'
 import PrivateMapPage from './features/MapPage'
 import TaskPlanner from './features/TaskPlanner'
 import FamilyManagementPage from './features/FamilyManagementPage'
+import FamilyBoard, { DashboardCountdown } from './features/FamilyBoard'
 
 type IconName = 'home' | 'map' | 'calendar' | 'bag' | 'more' | 'bell' | 'check' | 'arrow'
-type Route = 'home' | 'map' | 'calendar' | 'shopping' | 'more' | 'family' | 'water' | 'gas' | 'electricity' | 'savings' | 'finance'
+type Route = 'home' | 'map' | 'calendar' | 'shopping' | 'more' | 'family' | 'board' | 'water' | 'gas' | 'electricity' | 'savings' | 'finance'
 type MenuName = 'family' | 'profile-sidebar' | 'profile-top' | 'notifications' | null
 
 function Icon({ name }: { name: IconName }) {
@@ -73,7 +74,7 @@ const initialDemoState: DemoState = {
 
 const routeNames: Record<Route, string> = {
   home: 'Domov', map: 'Mapa', calendar: 'Kalendár', shopping: 'Nákupy', more: 'Viac',
-  family: 'Členovia a roly', water: 'Spotreba vody', gas: 'Spotreba plynu', electricity: 'Spotreba elektriny', savings: 'Sporenie', finance: 'Financie',
+  family: 'Členovia a roly', board: 'Nástenka', water: 'Spotreba vody', gas: 'Spotreba plynu', electricity: 'Spotreba elektriny', savings: 'Sporenie', finance: 'Financie',
 }
 
 function routeFromHash(hash: string): Route {
@@ -154,6 +155,7 @@ function HomePage({ state, onTaskToggle, onShoppingToggle, onNavigate, shared }:
       </section>
 
       <section className="dashboard-grid" aria-label="Prehľad domácnosti">
+        <DashboardCountdown events={state.events.map((event) => ({ id: event.id, title: event.title, startsAt: new Date(`${event.date}T${event.time}`).toISOString() }))} />
         <article className="card tasks-card">
           <SectionHeading title="Na dnes" action="Všetky úlohy" onAction={() => onNavigate('calendar')} />
           <p className="card-subtitle">{shared ? 'Pravidelné úlohy sa spravujú v kalendári.' : 'Ukážkové úlohy v tomto prehliadači.'}</p>
@@ -288,6 +290,7 @@ function ShoppingPage({ state, onToggle, onAdd, onRemove, shared }: {
 
 function MorePage({ onNavigate }: { onNavigate: (route: Route) => void }) {
   const modules: { route: Route; icon: string; title: string; description: string }[] = [
+    { route: 'board', icon: '✉', title: 'Rodinná nástenka', description: 'Odkazy, pozdravy a malé fotky pre členov rodiny.' },
     { route: 'water', icon: '≈', title: 'Spotreba vody', description: 'Odpočty, graf a tarifa vodomeru.' },
     { route: 'gas', icon: '♨', title: 'Spotreba plynu', description: 'Odpočty, graf a tarifa plynomeru.' },
     { route: 'electricity', icon: 'ϟ', title: 'Spotreba elektriny', description: 'Odpočty, graf a tarifa elektromeru.' },
@@ -480,7 +483,7 @@ export default function App() {
     }
     setDemoState((current) => ({ ...current, events: current.events.filter((event) => event.id !== id) }))
   }
-  const currentNav = ['water', 'gas', 'electricity', 'savings', 'finance', 'family'].includes(route) ? 'more' : route
+  const currentNav = ['water', 'gas', 'electricity', 'savings', 'finance', 'family', 'board'].includes(route) ? 'more' : route
 
   if (cloud && !cloudLoaded) return <div className="auth-screen"><p className="auth-copy">Načítavam zdieľané údaje…</p></div>
 
@@ -531,6 +534,7 @@ export default function App() {
           {route === 'calendar' && <><CalendarPage events={demoState.events} onAdd={addEvent} onRemove={removeEvent} shared={Boolean(cloud)} /><TaskPlanner /></>}
           {route === 'shopping' && <ShoppingPage state={demoState} onToggle={toggleShoppingItem} onAdd={addShoppingItem} onRemove={removeShoppingItem} shared={Boolean(cloud)} />}
           {route === 'more' && <MorePage onNavigate={navigate} />}
+          {route === 'board' && <FamilyBoard />}
           {route === 'family' && <FamilyManagementPage />}
           {['water', 'gas', 'electricity'].includes(route) && <ConsumptionPage utility={route as 'water' | 'gas' | 'electricity'} />}
           {['savings', 'finance'].includes(route) && <DetailPage route={route} onNavigate={navigate} />}

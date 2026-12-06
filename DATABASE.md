@@ -13,6 +13,16 @@ Tento dokument je širší doménový plán Mauli. Základný ER model, tabuľky
 - `family_invitations`: pozvánky s bezpečným tokenovým flow.
 - `audit_log`: dôležité zmeny, bez zbytočného ukladania citlivých hodnôt.
 
+## Rodinná nástenka a dashboard
+
+- `family_board_posts` ukladá textové odkazy, autora, čas vytvorenia/úpravy a voliteľný odkaz na súkromnú miniatúru.
+- `family_board_recipients` umožňuje priradiť jednému odkazu viac aktívnych členov. Adresáti vyjadrujú, komu je odkaz určený; všetci členovia s `dashboard.read` ho môžu vidieť.
+- `member_dashboard_events` uchováva výber nadchádzajúcich udalostí osobitne pre každého používateľa. Väzba na udalosť zabezpečuje odstránenie výberu spolu s udalosťou.
+- Miniatúry majú v `stored_files` účel `family_board_thumbnail`, modul `dashboard`, JPEG MIME typ a limit 400 kB. Objekt je v súkromnom buckete `family-private` na ceste `<family-uuid>/dashboard/<random-uuid>.jpg` a zobrazuje sa cez časovo obmedzenú podpísanú URL.
+- Migrácia: `supabase/migrations/20261206164500_family_board_and_dashboard_events.sql`.
+- Zobrazované mená aktívnych členov vracia RPC `get_board_family_members(uuid)`; migruje sa v `supabase/migrations/20261206165000_board_member_names_rpc.sql`.
+- Stĺpcové granty príspevkov a pravidlá úpravy adresátov spevňuje `supabase/migrations/20261206165500_harden_family_board_permissions.sql`.
+
 ## Spoločné tabuľky
 
 - `properties`: nehnuteľnosti/domácnosti.
