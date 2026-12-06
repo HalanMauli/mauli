@@ -21,6 +21,7 @@ Tento dokument je širší doménový plán Mauli. Základný ER model, tabuľky
 - Miniatúry majú v `stored_files` účel `family_board_thumbnail`, modul `dashboard`, JPEG MIME typ a limit 400 kB. Objekt je v súkromnom buckete `family-private` na ceste `<family-uuid>/dashboard/<random-uuid>.jpg` a zobrazuje sa cez časovo obmedzenú podpísanú URL.
 - Migrácia: `supabase/migrations/20261206161952_family_board_and_dashboard_events.sql`.
 - Zobrazované mená aktívnych členov vracia RPC `get_board_family_members(uuid)`; migruje sa v `supabase/migrations/20261206162249_board_member_names_rpc.sql`.
+- Ak profilové meno chýba, RPC použije zobrazené meno z účtu alebo časť prihlasovacieho mena pred `@`, bez vrátenia celej e-mailovej adresy. Pravidlo je vo verzii `20261206162944_board_member_display_fallback.sql`.
 - Stĺpcové granty príspevkov a pravidlá úpravy adresátov spevňuje `supabase/migrations/20261206162455_harden_family_board_permissions.sql`.
 
 ## Spoločné tabuľky
