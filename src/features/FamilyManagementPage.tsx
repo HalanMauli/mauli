@@ -90,7 +90,7 @@ export default function FamilyManagementPage() {
   const copyAppLink = async () => { try { await navigator.clipboard.writeText(appInviteUrl); setNotice('Odkaz do aplikácie je skopírovaný.') } catch { setError('Prehliadač nedovolil kopírovanie. Označ a skopíruj odkaz ručne.') } }
 
   return <>
-    <header className="page-title"><div><p className="date-label">RODINNÝ PRIESTOR</p><h1>Členovia a roly</h1><p className="welcome-copy">Pozývaj členov, priraďuj im roly a nastav ich prístup k častiam domácnosti.</p></div><span className="demo-label">{cloud ? 'CHRÁNENÉ' : 'PRIHLÁSENIE POTREBNÉ'}</span></header>
+    <header className="page-title"><div><p className="date-label">RODINNÝ PRIESTOR</p><h1>Členovia a role</h1><p className="welcome-copy">Pozývaj členov, priraďuj im role a nastav ich prístup k častiam domácnosti.</p></div><span className="demo-label">{cloud ? 'CHRÁNENÉ' : 'PRIHLÁSENIE POTREBNÉ'}</span></header>
     {error && <p className="auth-error" role="alert">{error}</p>}{notice && <p className="notice-message" role="status">{notice}</p>}
     {!cloud && <p className="card">Správa členov funguje po prihlásení do rodinného priestoru.</p>}
     <div className="family-admin-grid">
@@ -106,4 +106,3 @@ export default function FamilyManagementPage() {
     </div>
   </>
 }
-

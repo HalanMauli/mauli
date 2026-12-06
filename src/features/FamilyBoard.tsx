@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useCloudSession } from '../components/CloudGate'
 
 type EventItem = { id: string; title: string; startsAt: string }
 type Member = { id: string; displayName: string }
 type MemberGroup = { id: string; name: string; memberIds: string[] }
-type Post = { id: string; family_id?: string; title: string; body: string; created_by: string; created_at: string; updated_at?: string; image_file_id: string | null; recipients: string[]; imageUrl?: string }
+type Post = { id: string; family_id?: string; title: string; body: string; created_by: string; created_at: string; updated_at?: string; image_file_id: string | null; visible_to_all: boolean; recipients: string[]; imageUrl?: string }
 type FileRow = { id: string; object_path: string; size_bytes: number; created_at: string }
 const bucket = 'family-private'
 const demoPostsKey = 'mauli.family-board.v1'
@@ -12,7 +12,7 @@ const eventSelectionKey = 'mauli.dashboard-events.v1'
 
 function displayDate(value: string) { return new Date(value).toLocaleString('sk-SK', { dateStyle: 'medium', timeStyle: 'short' }) }
 function readLocalPosts(): Post[] {
-  try { const data = localStorage.getItem(demoPostsKey); return data ? JSON.parse(data) as Post[] : [] } catch { return [] }
+  try { const data = localStorage.getItem(demoPostsKey); return data ? (JSON.parse(data) as Post[]).map((post) => ({ ...post, visible_to_all: post.visible_to_all ?? post.recipients.length === 0 })) : [] } catch { return [] }
 }
 function readSelectedEvents(userId: string) {
   try { const data = JSON.parse(localStorage.getItem(eventSelectionKey) ?? '{}') as Record<string, string[]>; return data[userId] ?? [] } catch { return [] }
@@ -94,6 +94,11 @@ export default function FamilyBoard() {
   const [members, setMembers] = useState<Member[]>([])
   const [groups, setGroups] = useState<MemberGroup[]>([])
   const [selectedRecipients, setSelectedRecipients] = useState<string[]>([])
+  const [visibleToAll, setVisibleToAll] = useState(false)
+  const drawingCanvas = useRef<HTMLCanvasElement>(null)
+  const drawingInProgress = useRef(false)
+  const [hasDrawing, setHasDrawing] = useState(false)
+  const [strokeWidth, setStrokeWidth] = useState(4)
   const [files, setFiles] = useState<FileRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -108,7 +113,7 @@ export default function FamilyBoard() {
       setPosts(local); setMembers(demoMembers); setGroups([{ id: 'demo-family', name: 'Celá domácnosť', memberIds: demoMembers.map((member) => member.id) }]); setFiles([]); setLoading(false); return
     }
     const [{ data: rows, error: postsError }, { data: fileRows, error: filesError }, roster, groupRows] = await Promise.all([
-      cloud.client.from('family_board_posts').select('id,title,body,created_by,created_at,updated_at,image_file_id,family_board_recipients(member_id)').eq('family_id', cloud.family.id).order('created_at', { ascending: false }),
+      cloud.client.from('family_board_posts').select('id,title,body,created_by,created_at,updated_at,image_file_id,visible_to_all,family_board_recipients(member_id)').eq('family_id', cloud.family.id).order('created_at', { ascending: false }),
       cloud.client.from('stored_files').select('id,object_path,size_bytes,created_at').eq('family_id', cloud.family.id).eq('module_key', 'dashboard').eq('purpose', 'family_board_thumbnail').order('created_at', { ascending: false }),
       cloud.client.rpc('get_board_family_members', { p_family_id: cloud.family.id }),
       cloud.client.rpc('get_board_family_groups', { p_family_id: cloud.family.id }),
@@ -141,17 +146,59 @@ export default function FamilyBoard() {
     return { id: data.id as string, path, size: blob.size }
   }
 
+  const clearDrawing = () => {
+    const canvas = drawingCanvas.current
+    if (canvas) canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
+    drawingInProgress.current = false
+    setHasDrawing(false)
+  }
+
+  const drawPointer = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const canvas = drawingCanvas.current
+    const context = canvas?.getContext('2d')
+    if (!canvas || !context) return
+    const bounds = canvas.getBoundingClientRect()
+    const x = (event.clientX - bounds.left) * canvas.width / bounds.width
+    const y = (event.clientY - bounds.top) * canvas.height / bounds.height
+    if (event.type === 'pointerdown') {
+      canvas.setPointerCapture(event.pointerId)
+      drawingInProgress.current = true
+      context.beginPath()
+      context.moveTo(x, y)
+      context.lineWidth = strokeWidth
+      context.strokeStyle = '#24343e'
+      context.lineCap = 'round'
+      context.lineJoin = 'round'
+      context.lineTo(x + 0.1, y + 0.1)
+      context.stroke()
+      setHasDrawing(true)
+    } else if (event.type === 'pointermove' && drawingInProgress.current) {
+      context.lineTo(x, y)
+      context.stroke()
+    } else if (event.type === 'pointerup' || event.type === 'pointercancel') {
+      drawingInProgress.current = false
+      context.closePath()
+    }
+  }
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form)
     const title = String(data.get('title') ?? '').trim(); const body = String(data.get('body') ?? '').trim()
     const recipients = selectedRecipients.filter((id) => memberNames.has(id))
-    const image = data.get('image'); const imageFile = image instanceof File && image.size ? image : null
+    const image = data.get('image')
+    let imageFile = image instanceof File && image.size ? image : null
+    if (!imageFile && hasDrawing && drawingCanvas.current) {
+      const canvas = drawingCanvas.current
+      const drawingBlob = canvas ? await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9)) : null
+      if (drawingBlob) imageFile = new File([drawingBlob], 'mauli-kresba.jpg', { type: 'image/jpeg' })
+    }
     if (!title || !body) return
+    if (!visibleToAll && recipients.length === 0) { setError('Vyber aspoň jedného adresáta alebo celú domácnosť.'); return }
     setBusy(true); setError('')
     try {
       if (!cloud) {
         const demoImage = imageFile ? await blobToDataUrl(await prepareThumbnail(imageFile)) : data.get('removeImage') === 'on' ? undefined : editing?.imageUrl
-        const next: Post = editing ? { ...editing, title, body, updated_at: new Date().toISOString(), recipients, imageUrl: demoImage } : { id: crypto.randomUUID(), title, body, created_by: 'demo-matej', created_at: new Date().toISOString(), image_file_id: null, recipients, imageUrl: demoImage }
+        const next: Post = editing ? { ...editing, title, body, updated_at: new Date().toISOString(), visible_to_all: visibleToAll, recipients, imageUrl: demoImage } : { id: crypto.randomUUID(), title, body, created_by: 'demo-matej', created_at: new Date().toISOString(), image_file_id: null, visible_to_all: visibleToAll, recipients, imageUrl: demoImage }
         const all = editing ? posts.map((post) => post.id === editing.id ? next : post) : [next, ...posts]
         localStorage.setItem(demoPostsKey, JSON.stringify(all)); setPosts(all)
       } else {
@@ -159,20 +206,20 @@ export default function FamilyBoard() {
         if (imageFile) uploaded = await uploadImage(imageFile)
         const imageId = uploaded?.id ?? (data.get('removeImage') === 'on' ? null : editing?.image_file_id ?? null)
         if (editing) {
-          const { error: updateError } = await cloud.client.from('family_board_posts').update({ title, body, image_file_id: imageId, updated_at: new Date().toISOString() }).eq('id', editing.id).eq('family_id', cloud.family.id)
+          const { error: updateError } = await cloud.client.from('family_board_posts').update({ title, body, image_file_id: imageId, visible_to_all: visibleToAll, updated_at: new Date().toISOString() }).eq('id', editing.id).eq('family_id', cloud.family.id)
           if (updateError) { if (uploaded) { await cloud.client.storage.from(bucket).remove([uploaded.path]); await cloud.client.from('stored_files').delete().eq('id', uploaded.id) } throw updateError }
           await cloud.client.from('family_board_recipients').delete().eq('post_id', editing.id).eq('family_id', cloud.family.id)
           if (recipients.length) { const { error: recipientError } = await cloud.client.from('family_board_recipients').insert(recipients.map((member_id) => ({ family_id: cloud.family.id, post_id: editing.id, member_id }))); if (recipientError) throw recipientError }
           const replaced = uploaded ? files.find((item) => item.id === editing.image_file_id) : data.get('removeImage') === 'on' ? files.find((item) => item.id === editing.image_file_id) : undefined
           if (replaced) { const { error: storageError } = await cloud.client.storage.from(bucket).remove([replaced.object_path]); if (!storageError) await cloud.client.from('stored_files').delete().eq('id', replaced.id) }
         } else {
-          const { data: created, error: insertError } = await cloud.client.from('family_board_posts').insert({ family_id: cloud.family.id, title, body, image_file_id: imageId }).select('id').single()
+          const { data: created, error: insertError } = await cloud.client.from('family_board_posts').insert({ family_id: cloud.family.id, title, body, image_file_id: imageId, visible_to_all: visibleToAll }).select('id').single()
           if (insertError) { if (uploaded) { await cloud.client.storage.from(bucket).remove([uploaded.path]); await cloud.client.from('stored_files').delete().eq('id', uploaded.id) } throw insertError }
           if (recipients.length) { const { error: recipientError } = await cloud.client.from('family_board_recipients').insert(recipients.map((member_id) => ({ family_id: cloud.family.id, post_id: created.id, member_id }))); if (recipientError) throw recipientError }
         }
         await load()
       }
-      form.reset(); setEditing(null); setSelectedRecipients([])
+      form.reset(); setEditing(null); setSelectedRecipients([]); setVisibleToAll(false); clearDrawing()
     } catch (reason) { setError(reason instanceof Error ? `Záznam sa nepodarilo uložiť: ${reason.message}` : 'Záznam sa nepodarilo uložiť.') }
     finally { setBusy(false) }
   }
@@ -189,7 +236,7 @@ export default function FamilyBoard() {
         if (imageFile) { const { error: storageError } = await cloud.client.storage.from(bucket).remove([imageFile.object_path]); if (storageError) throw new Error('Odkaz bol odstránený, ale obrázok zostal na serveri. Odstráň ho v správe miniatúr.'); const { error: metadataError } = await cloud.client.from('stored_files').delete().eq('id', imageFile.id); if (metadataError) throw new Error('Obrázok bol odstránený zo Storage, metadáta sa nepodarilo upratať.') }
         await load()
       }
-      if (editing?.id === post.id) setEditing(null)
+      if (editing?.id === post.id) { setEditing(null); setVisibleToAll(false); setSelectedRecipients([]) }
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Odkaz sa nepodarilo odstrániť.') }
     finally { setBusy(false) }
   }
@@ -207,12 +254,12 @@ export default function FamilyBoard() {
     finally { setBusy(false) }
   }
 
-  const toggleMemberRecipient = (id: string) => setSelectedRecipients((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id])
-  const toggleGroupRecipients = (group: MemberGroup) => setSelectedRecipients((current) => {
+  const toggleMemberRecipient = (id: string) => { setVisibleToAll(false); setSelectedRecipients((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]) }
+  const toggleGroupRecipients = (group: MemberGroup) => { setVisibleToAll(false); setSelectedRecipients((current) => {
     const ids = group.memberIds.filter((id) => memberNames.has(id))
     if (ids.length && ids.every((id) => current.includes(id))) return current.filter((id) => !ids.includes(id))
     return [...new Set([...current, ...ids])]
-  })
+  }) }
 
   return <>
     <section className="page-title"><div><p className="date-label">RODINNÝ PRIESTOR</p><h1>Nástenka</h1><p className="welcome-copy">Odkazy a malé pozdravy pre celú rodinu. Uvidia ich členovia s prístupom k dashboardu.</p></div></section>
@@ -221,8 +268,8 @@ export default function FamilyBoard() {
         {error && <p className="auth-error" role="alert">{error}</p>}
         {loading ? <p className="empty-note">Načítavam nástenku…</p> : posts.length ? <ul className="board-list">{posts.map((post) => <li className="board-post" key={post.id}>
           {post.imageUrl && <a className="board-post__image" href={post.imageUrl} target="_blank" rel="noreferrer"><img src={post.imageUrl} alt={`Miniatúra: ${post.title}`} /></a>}
-          <div className="board-post__content"><div className="board-post__meta"><strong>{memberNames.get(post.created_by) ?? 'Člen rodiny'}</strong><time>{displayDate(post.created_at)}{post.updated_at && post.updated_at !== post.created_at ? ' · upravené' : ''}</time></div><h3>{post.title}</h3><p>{post.body}</p><small>Pre: {post.recipients.length ? post.recipients.map((id) => memberNames.get(id) ?? 'Člen rodiny').join(', ') : 'všetkých členov rodiny'}</small></div>
-          <div className="board-post__actions"><button className="text-button" type="button" onClick={() => { setEditing(post); setSelectedRecipients(post.recipients) }}>Upraviť</button><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void deletePost(post)}>Vymazať</button></div>
+          <div className="board-post__content"><div className="board-post__meta"><strong>{memberNames.get(post.created_by) ?? 'Člen rodiny'}</strong><time>{displayDate(post.created_at)}{post.updated_at && post.updated_at !== post.created_at ? ' · upravené' : ''}</time></div><h3>{post.title}</h3><p>{post.body}</p><small>Pre: {post.visible_to_all ? 'celú domácnosť' : post.recipients.map((id) => memberNames.get(id) ?? 'Člen rodiny').join(', ')}</small></div>
+          <div className="board-post__actions"><button className="text-button" type="button" onClick={() => { setEditing(post); setSelectedRecipients(post.recipients); setVisibleToAll(post.visible_to_all) }}>Upraviť</button><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void deletePost(post)}>Vymazať</button></div>
         </li>)}</ul> : <p className="empty-note">Zatiaľ tu nie je odkaz. Pridaj prvý pozdrav alebo poznámku.</p>}
       </section>
       <form className="card form-card board-form" onSubmit={(event) => void submit(event)}>
@@ -231,12 +278,14 @@ export default function FamilyBoard() {
         <label>Odkaz<textarea key={`body-${editing?.id ?? 'new'}`} name="body" defaultValue={editing?.body ?? ''} maxLength={1200} rows={4} placeholder="Čo chceš rodine povedať?" required /></label>
         <fieldset className="recipient-picker"><legend>Komu je určený?</legend>
           {groups.length > 0 && <div className="recipient-group-list"><strong>Skupiny</strong>{groups.map((group) => { const ids = group.memberIds.filter((id) => memberNames.has(id)); const checked = ids.length > 0 && ids.every((id) => selectedRecipients.includes(id)); return <label className="recipient-option recipient-group-option" key={group.id}><input type="checkbox" checked={checked} onChange={() => toggleGroupRecipients(group)} /><span><strong>{group.name}</strong><small>{ids.length} {ids.length === 1 ? 'člen' : ids.length < 5 ? 'členovia' : 'členov'}</small></span></label> })}</div>}
+          <label className="recipient-option recipient-group-option"><input type="checkbox" checked={visibleToAll} onChange={(event) => { const checked = event.currentTarget.checked; setVisibleToAll(checked); if (checked) setSelectedRecipients([]) }} /><span><strong>Celá domácnosť</strong><small>Odkaz uvidia všetci členovia domácnosti</small></span></label>
           <div className="recipient-member-list"><strong>Jednotliví členovia</strong>{members.map((member) => <label className="recipient-option" key={member.id}><input type="checkbox" checked={selectedRecipients.includes(member.id)} onChange={() => toggleMemberRecipient(member.id)} />{member.displayName}</label>)}</div>
         </fieldset>
         <label>Miniatúra<input name="image" type="file" accept="image/*" capture="environment" /><small>Automaticky zmenšíme obrázok na max. 480 px. Ukladá sa súkromne.</small></label>
+        <div className="board-drawing"><div className="section-heading"><strong>Nakresliť odkaz</strong><button className="text-button" type="button" onClick={clearDrawing}>Vymazať kresbu</button></div><p className="card-subtitle">Kresli prstom alebo myšou. Používa sa iba ceruzka.</p><label>Hrúbka čiary<select value={strokeWidth} onChange={(event) => setStrokeWidth(Number(event.currentTarget.value))}><option value={2}>Tenká</option><option value={4}>Stredná</option><option value={7}>Hrubá</option></select></label><canvas ref={drawingCanvas} className="board-drawing__canvas" width={720} height={360} aria-label="Plocha na kreslenie odkazu" onPointerDown={drawPointer} onPointerMove={drawPointer} onPointerUp={drawPointer} onPointerCancel={drawPointer} /></div>
         {editing?.imageUrl && <label className="recipient-option"><input name="removeImage" type="checkbox" />Odstrániť existujúcu fotku pri uložení</label>}
         <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Ukladám…' : editing ? 'Uložiť zmeny' : 'Pridať na nástenku'}</button>
-        {editing && <button className="text-button" type="button" onClick={() => { setEditing(null); setSelectedRecipients([]) }}>Zrušiť úpravy</button>}
+        {editing && <button className="text-button" type="button" onClick={() => { setEditing(null); setSelectedRecipients([]); setVisibleToAll(false) }}>Zrušiť úpravy</button>}
       </form>
       {cloud && <section className="card page-card thumbnail-manager"><div className="section-heading"><h2>Správa miniatúr</h2><span className="demo-label">{files.length} obrázkov</span></div><p className="card-subtitle">Spolu {(files.reduce((sum, file) => sum + file.size_bytes, 0) / 1024).toFixed(0)} kB v súkromnom úložisku.</p>
         {files.length ? <ul className="thumbnail-list">{files.map((file) => { const post = posts.find((item) => item.image_file_id === file.id); return <li key={file.id}><span>{post?.title ?? 'Nepoužitá miniatúra'} · {(file.size_bytes / 1024).toFixed(0)} kB</span><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void removeThumbnail(file)}>Vymazať obrázok</button></li> })}</ul> : <p className="empty-note">Zatiaľ nie sú uložené žiadne miniatúry.</p>}
@@ -244,4 +293,3 @@ export default function FamilyBoard() {
     </div>
   </>
 }
-

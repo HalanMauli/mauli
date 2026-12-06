@@ -75,7 +75,7 @@ const initialDemoState: DemoState = {
 
 const routeNames: Record<Route, string> = {
   home: 'Domov', map: 'Mapa', calendar: 'Kalendár', shopping: 'Nákupy', more: 'Viac',
-  family: 'Členovia a roly', board: 'Nástenka', water: 'Spotreba vody', gas: 'Spotreba plynu', electricity: 'Spotreba elektriny', savings: 'Sporenie', finance: 'Financie',
+  family: 'Členovia a role', board: 'Nástenka', water: 'Spotreba vody', gas: 'Spotreba plynu', electricity: 'Spotreba elektriny', savings: 'Sporenie', finance: 'Financie',
 }
 
 function routeFromHash(hash: string): Route {
@@ -297,7 +297,7 @@ function MorePage({ onNavigate }: { onNavigate: (route: Route) => void }) {
     { route: 'electricity', icon: 'ϟ', title: 'Spotreba elektriny', description: 'Odpočty, graf a tarifa elektromeru.' },
     { route: 'savings', icon: '✳', title: 'Rodinné sporenie', description: 'Cieľ rodinného výletu a jeho priebeh.' },
     { route: 'finance', icon: '€', title: 'Financie', description: 'Ukážkový prehľad bez skutočných údajov.' },
-    { route: 'family', icon: '⌂', title: 'Členovia a roly', description: 'Pozývaj členov domácnosti a spravuj ich oprávnenia.' },
+    { route: 'family', icon: '⌂', title: 'Členovia a role', description: 'Pozývaj členov domácnosti a spravuj ich oprávnenia.' },
   ]
   return <>
     <PageTitle eyebrow="RODINNÝ PRIESTOR" title="Viac pre domácnosť" copy="Vyber si ukážkový modul. Údaje slúžia len na vyskúšanie rozhrania." />
@@ -547,4 +547,3 @@ export default function App() {
     </div>
   )
 }
-
