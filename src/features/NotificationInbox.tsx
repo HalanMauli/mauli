@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useCloudSession } from '../components/CloudGate'
 
-type NotificationItem = { id: string; category: 'board' | 'task' | 'event' | 'shopping'; title: string; detail: string; createdAt: string; route: 'board' | 'calendar' | 'shopping' }
+type NotificationItem = { id: string; category: 'board' | 'task' | 'event' | 'shopping' | 'invitation'; title: string; detail: string; createdAt: string; route: 'board' | 'calendar' | 'shopping' }
 type BoardRow = { id: string; title: string; created_at: string; created_by: string }
 type TaskTemplate = { id: string; title: string; is_active: boolean }
 type TaskOccurrence = { id: string; template_id: string; scheduled_for: string; status: string }
 type EventRow = { id: string; title: string; starts_at: string }
 type ShoppingRow = { id: string; name: string; created_at: string }
+type InvitationRow = { id: string; title: string; starts_at: string; created_at: string }
 type Props = { open: boolean; onCountChange: (count: number) => void; onNavigate: (route: 'board' | 'calendar' | 'shopping') => void; children?: ReactNode }
 
 function localDateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
@@ -31,12 +32,13 @@ export default function NotificationInbox({ open, onCountChange, onNavigate, chi
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12)
     const recentBoardStart = new Date(now.getTime() - 30 * 86400000).toISOString()
     const upcomingLimit = new Date(now.getTime() + 24 * 3600000).toISOString()
-    const [boardResult, templatesResult, occurrencesResult, eventsResult, shoppingResult] = await Promise.all([
+    const [boardResult, templatesResult, occurrencesResult, eventsResult, shoppingResult, invitationsResult] = await Promise.all([
       cloud.client.from('family_board_posts').select('id,title,created_at,created_by').eq('family_id', cloud.family.id).neq('created_by', cloud.user.id).gte('created_at', recentBoardStart).order('created_at', { ascending: false }).limit(50),
       cloud.client.from('task_templates').select('id,title,is_active').eq('family_id', cloud.family.id).eq('is_active', true),
       cloud.client.from('task_occurrences').select('id,template_id,scheduled_for,status').eq('family_id', cloud.family.id).eq('status', 'pending').lt('scheduled_for', localDateKey(tomorrow)).order('scheduled_for', { ascending: false }).limit(100),
       cloud.client.from('calendar_events').select('id,title,starts_at').eq('family_id', cloud.family.id).gte('starts_at', now.toISOString()).lte('starts_at', upcomingLimit).order('starts_at').limit(20),
       cloud.client.from('shopping_list_items').select('id,name,created_at').eq('family_id', cloud.family.id).eq('is_checked', false).neq('created_by', cloud.user.id).gte('created_at', new Date(now.getTime() - 7 * 86400000).toISOString()).order('created_at', { ascending: false }).limit(50),
+      cloud.client.from('family_event_invitations').select('id,title,starts_at,created_at').eq('target_family_id', cloud.family.id).eq('status', 'pending').order('created_at', { ascending: false }).limit(20),
     ])
     const next: NotificationItem[] = []
     if (!boardResult.error) for (const post of (boardResult.data ?? []) as BoardRow[]) next.push({ id: `board:${post.id}`, category: 'board', title: post.title || 'Nový odkaz na nástenke', detail: 'Niekto pridal odkaz, ktorý môžeš vidieť.', createdAt: post.created_at, route: 'board' })
@@ -49,9 +51,10 @@ export default function NotificationInbox({ open, onCountChange, onNavigate, chi
     }
     if (!eventsResult.error) for (const event of (eventsResult.data ?? []) as EventRow[]) next.push({ id: `event:${event.id}`, category: 'event', title: event.title, detail: `Blížiaca sa udalosť · ${relativeDate(event.starts_at)}`, createdAt: event.starts_at, route: 'calendar' })
     if (!shoppingResult.error) for (const item of (shoppingResult.data ?? []) as ShoppingRow[]) next.push({ id: `shopping:${item.id}`, category: 'shopping', title: item.name, detail: 'Nová položka v spoločnom nákupnom zozname.', createdAt: item.created_at, route: 'shopping' })
+    if (!invitationsResult.error) for (const invitation of (invitationsResult.data ?? []) as InvitationRow[]) next.push({ id: `invitation:${invitation.id}`, category: 'invitation', title: invitation.title, detail: `Čaká na tvoje schválenie · ${relativeDate(invitation.starts_at)}`, createdAt: invitation.created_at, route: 'calendar' })
     next.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     setItems(next)
-    setError([boardResult, templatesResult, occurrencesResult, eventsResult, shoppingResult].every((result) => result.error) ? 'Upozornenia sa nepodarilo načítať. Skontroluj pripojenie.' : '')
+    setError([boardResult, templatesResult, occurrencesResult, eventsResult, shoppingResult, invitationsResult].every((result) => result.error) ? 'Upozornenia sa nepodarilo načítať. Skontroluj pripojenie.' : '')
     setLoading(false)
   }, [cloud?.family.id, cloud?.user.id, onCountChange])
 
@@ -85,7 +88,7 @@ export default function NotificationInbox({ open, onCountChange, onNavigate, chi
       {unreadCount > 0 && <button className="text-button notification-mark-all" type="button" onClick={markAllRead}>Označiť všetko ako prečítané</button>}
       <ul className="notification-list">{items.slice(0, 40).map((item) => <li key={item.id} className={read.includes(item.id) ? 'notification-list__item notification-list__item--read' : 'notification-list__item'}>
         <button type="button" onClick={() => { markRead(item.id); onNavigate(item.route) }}>
-          <span className={`notification-category notification-category--${item.category}`}>{item.category === 'board' ? 'Nástenka' : item.category === 'task' ? 'Úloha' : item.category === 'shopping' ? 'Nákup' : 'Kalendár'}</span>
+          <span className={`notification-category notification-category--${item.category}`}>{item.category === 'board' ? 'Nástenka' : item.category === 'task' ? 'Úloha' : item.category === 'shopping' ? 'Nákup' : item.category === 'invitation' ? 'Pozvanie' : 'Kalendár'}</span>
           <strong>{item.title}</strong><small>{item.detail}</small>
         </button>
       </li>)}</ul>
@@ -93,3 +96,4 @@ export default function NotificationInbox({ open, onCountChange, onNavigate, chi
     {children}
   </div>
 }
+
