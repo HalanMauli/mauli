@@ -6,6 +6,7 @@ const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const appUrl = "https://halanmauli.github.io/mauli/";
 const modules = ["dashboard", "finance_expenses", "finance_income", "savings", "properties", "consumption", "inventory", "shopping", "calendar", "tasks", "equipment", "vehicles", "garden", "recipes", "documents", "family_settings", "family_members", "permission_groups"] as const;
 type Operation = "read" | "create" | "update" | "delete";
+const systemActions = new Set(["system-overview", "system-add-admin", "system-remove-admin", "system-remove-member", "system-delete-family"]);
 const allowedOrigins = new Set(["https://halanmauli.github.io", "http://localhost:5173", "http://127.0.0.1:5173"]);
 
 Deno.serve(async (req) => {
@@ -24,7 +25,7 @@ Deno.serve(async (req) => {
     const body = await req.json();
     const familyId = String(body.familyId ?? "");
     const action = String(body.action ?? "");
-    if (!/^[0-9a-f-]{36}$/i.test(familyId)) return response({ error: "Invalid family" }, 400, headers);
+    if (!systemActions.has(action) && !/^[0-9a-f-]{36}$/i.test(familyId)) return response({ error: "Invalid family" }, 400, headers);
 
     const requirePermission = async (moduleKey: string, operation: Operation) => {
       if (!modules.includes(moduleKey as typeof modules[number])) throw new Error("Invalid permission module");
@@ -38,6 +39,54 @@ Deno.serve(async (req) => {
       if (grantError || !grant) throw new Error("Permission denied");
       return member.id;
     };
+
+    if (systemActions.has(action)) {
+      const { data: isSystemAdmin, error: systemAdminError } = await admin.rpc("mauli_admin_verify", { p_user_id: actorId });
+      if (systemAdminError || !isSystemAdmin) return response({ error: "Táto časť je dostupná iba systémovému správcovi Mauli." }, 403, headers);
+
+      if (action === "system-overview") return response(await systemOverview(admin), 200, headers);
+
+      if (action === "system-add-admin") {
+        const email = String(body.email ?? "").trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response({ error: "Zadaj platný e-mail už existujúceho účtu." }, 400, headers);
+        const user = await findAuthUserByEmail(admin, email);
+        if (!user) return response({ error: "Účet s týmto e-mailom ešte nie je zaregistrovaný v Mauli." }, 404, headers);
+        if (!user.email_confirmed_at) return response({ error: "Najprv musí potvrdiť svoj e-mail." }, 400, headers);
+        const { error } = await admin.rpc("mauli_admin_add", { p_user_id: user.id });
+        if (error) throw error;
+        return response({ ok: true, email }, 200, headers);
+      }
+
+      if (action === "system-remove-admin") {
+        const userId = String(body.userId ?? "");
+        if (!/^[0-9a-f-]{36}$/i.test(userId)) return response({ error: "Neplatný systémový správca." }, 400, headers);
+        const { error } = await admin.rpc("mauli_admin_remove", { p_user_id: userId });
+        if (error) throw error;
+        return response({ ok: true }, 200, headers);
+      }
+
+      if (action === "system-remove-member") {
+        const targetId = String(body.memberId ?? "");
+        const targetFamilyId = String(body.familyId ?? "");
+        if (!/^[0-9a-f-]{36}$/i.test(targetId) || !/^[0-9a-f-]{36}$/i.test(targetFamilyId)) return response({ error: "Neplatná rodina alebo člen." }, 400, headers);
+        const { data: target, error: lookupError } = await admin.from("family_members").select("id,status").eq("family_id", targetFamilyId).eq("id", targetId).maybeSingle();
+        if (lookupError) throw lookupError;
+        if (!target) return response({ error: "Člen sa v tejto rodine nenašiel." }, 404, headers);
+        if (target.status === "revoked") return response({ ok: true }, 200, headers);
+        const { error } = await admin.from("family_members").update({ status: "revoked" }).eq("family_id", targetFamilyId).eq("id", targetId);
+        if (error) throw error;
+        return response({ ok: true }, 200, headers);
+      }
+
+      if (action === "system-delete-family") {
+        const targetFamilyId = String(body.familyId ?? "");
+        if (!/^[0-9a-f-]{36}$/i.test(targetFamilyId)) return response({ error: "Neplatná rodina." }, 400, headers);
+        const { data: removed, error } = await admin.from("families").delete().eq("id", targetFamilyId).select("id").maybeSingle();
+        if (error) throw error;
+        if (!removed) return response({ error: "Rodina sa nenašla alebo už bola odstránená." }, 404, headers);
+        return response({ ok: true }, 200, headers);
+      }
+    }
 
     if (action === "list") {
       await requirePermission("family_members", "read");
@@ -190,6 +239,61 @@ function response(data: unknown, status: number, headers: HeadersInit) {
   return new Response(JSON.stringify(data), { status, headers: { ...headers, "Content-Type": "application/json" } });
 }
 
+async function findAuthUserByEmail(admin: ReturnType<typeof createClient>, email: string) {
+  for (let page = 1; page <= 20; page += 1) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw error;
+    const match = data.users.find((user) => user.email?.toLowerCase() === email);
+    if (match) return match;
+    if (data.users.length < 1000) return null;
+  }
+  return null;
+}
+
+async function systemOverview(admin: ReturnType<typeof createClient>) {
+  const [familyResult, adminResult] = await Promise.all([
+    admin.from("families").select("id,name,created_by,created_at").order("created_at", { ascending: false }),
+    admin.rpc("mauli_admin_list"),
+  ]);
+  if (familyResult.error) throw familyResult.error;
+  if (adminResult.error) throw adminResult.error;
+
+  const familyRows = familyResult.data ?? [];
+  const familyIds = familyRows.map((family) => family.id);
+  const memberResult = familyIds.length
+    ? await admin.from("family_members").select("id,family_id,user_id,status,joined_at").in("family_id", familyIds).order("joined_at")
+    : { data: [], error: null };
+  if (memberResult.error) throw memberResult.error;
+  const memberRows = memberResult.data ?? [];
+  const userIds = [...new Set([...familyRows.map((family) => family.created_by), ...memberRows.map((member) => member.user_id)])];
+  const profileResult = userIds.length
+    ? await admin.from("profiles").select("user_id,display_name").in("user_id", userIds)
+    : { data: [], error: null };
+  if (profileResult.error) throw profileResult.error;
+  const profiles = new Map((profileResult.data ?? []).map((profile) => [profile.user_id, profile.display_name]));
+  const authResults = await Promise.all(userIds.map((id) => admin.auth.admin.getUserById(id)));
+  const users = new Map(userIds.map((id, index) => [id, authResults[index].data.user]));
+  const membersByFamily = new Map<string, typeof memberRows>();
+  for (const member of memberRows) membersByFamily.set(member.family_id, [...(membersByFamily.get(member.family_id) ?? []), member]);
+
+  return {
+    admins: adminResult.data ?? [],
+    families: familyRows.map((family) => ({
+      id: family.id,
+      name: family.name,
+      createdAt: family.created_at,
+      creatorEmail: users.get(family.created_by)?.email ?? "Neznámy účet",
+      members: (membersByFamily.get(family.id) ?? []).map((member) => ({
+        id: member.id,
+        email: users.get(member.user_id)?.email ?? "Neznámy účet",
+        displayName: profiles.get(member.user_id) || users.get(member.user_id)?.user_metadata?.full_name || null,
+        status: member.status,
+        joinedAt: member.joined_at,
+      })),
+    })),
+  };
+}
+
 function cleanPermissions(value: unknown): { module_key: string; operation: Operation }[] {
   const permissions = Array.isArray(value) ? value as { module_key: string; operation: Operation }[] : [];
   return [...new Map(permissions.filter((item) => modules.includes(item.module_key as typeof modules[number]) && ["read", "create", "update", "delete"].includes(item.operation)).map((item) => [`${item.module_key}:${item.operation}`, item])).values()];
@@ -216,4 +320,3 @@ async function seedDefaultRoles(admin: ReturnType<typeof createClient>, familyId
     if (rules.length) { const { error } = await admin.from("permission_group_rules").insert(rules); if (error) throw error; }
   }
 }
-

@@ -1,6 +1,6 @@
-# Mauli – koncepčný databázový návrh
+﻿# Mauli – koncepčný databázový návrh
 
-Tento dokument je širší doménový plán Mauli. Základný ER model, tabuľky a RLS sú nasadené v Supabase cez migráciu `202612050001_household_core`. Súkromný bucket `family-private` s limitom 20 MB a povolenými typmi obrázkov a PDF bol nastavený migráciou `202612060001_private_storage_bucket`. Aktuálna aplikácia používa databázu pre rodinné udalosti, nákupy, merače, odpočty, tarify, pôdorysy, body v pláne a opakované úlohy. Financie, sporenie a ostatné doménové moduly zostávajú na ďalšie etapy.
+Tento dokument je širší doménový plán Mauli. Základný model a RLS sú nasadené v Supabase. Aplikácia používa databázu pre rodinné udalosti, nákupy, merače, odpočty, tarify, pôdorysy, body v pláne, opakované úlohy a rodinné výdavky.
 
 ## Základ identity a rodiny
 
@@ -15,18 +15,20 @@ Tento dokument je širší doménový plán Mauli. Základný ER model, tabuľky
 
 ### Registrácia, schvaľovanie a viac rodín
 
-- `private.mauli_system_admins` obsahuje jediný systémový účet schvaľovateľa; nasadená migrácia ho naviaže na potvrdený účet `matej.halan@gmail.com`. Táto rola nie je nastaviteľná cez používateľské metadáta ani rozhranie.
+- `private.mauli_system_admins` obsahuje účty systémových správcov a je oddelená od rodinných rolí. Počiatočný správca je potvrdený účet `matej.halan@gmail.com`; správcov možno meniť v globálnej správe Mauli.
 - `family_creation_requests` uchováva žiadosti. Používateľ vidí vlastné žiadosti; systémový správca vidí čakajúce žiadosti cez kontrolované RPC. Schválenie vytvorí rodinu, aktívne členstvo a oprávnenia vlastníka v jednej transakcii. Zamietnutie rodinu nevytvorí.
 - `request_my_family_creation`, `approve_family_creation_request` a `reject_family_creation_request` kontrolujú potvrdený e-mail alebo systémové oprávnenie na serveri. Pôvodný `create_my_first_family` je po migrácii odobratý klientskym rolám, aby sa schvaľovanie nedalo obísť.
 - `get_my_families` vracia iba rodiny, v ktorých má prihlásený používateľ aktívne členstvo. Výber aktuálnej rodiny sa pamätá lokálne v prehliadači; databázové členstvo a oprávnenia zostávajú viazané na každú rodinu samostatne.
 - Pozvanie iba do aplikácie cez Edge Function `manage-family` vytvorí alebo obnoví prístup k účtu bez zápisu do `family_members`. Pozvanie do rodiny vytvára členstvo iba v zvolenej rodine. Existujúce členstvo v inej rodine sa nemení.
 - Systémový inbox žiadostí je iba v aplikácii a viditeľný iba schvaľovateľovi; žiadosti neposielajú e-mailové notifikácie.
 - Migrácia: `supabase/migrations/20261206171240_self_registration_family_approval.sql`.
+- Správa systémových účtov používa RPC dostupné iba roli `service_role`; Edge Function `manage-family` po overení JWT sprístupňuje zoznam rodín a členov, odobratie členstva a odstránenie rodiny. Globálna správa nečíta obsah rodín.
+- Migrácia: `supabase/migrations/20261206184200_system_admin_management.sql`.
 
 ## Rodinná nástenka a dashboard
 
 - `family_board_posts` ukladá textové odkazy, autora, čas vytvorenia/úpravy a voliteľný odkaz na súkromnú miniatúru.
-- `family_board_recipients` umožňuje priradiť jednému odkazu viac aktívnych členov. Adresáti vyjadrujú, komu je odkaz určený; všetci členovia s `dashboard.read` ho môžu vidieť.
+- `family_board_recipients` umožňuje priradiť jednému odkazu viac aktívnych členov. Člen vidí odkaz iba vtedy, ak je adresátom, autorom alebo je označená celá domácnosť. RLS obmedzuje aj prístup k obrázku.
 - `member_dashboard_events` uchováva výber nadchádzajúcich udalostí osobitne pre každého používateľa. Väzba na udalosť zabezpečuje odstránenie výberu spolu s udalosťou.
 - Miniatúry majú v `stored_files` účel `family_board_thumbnail`, modul `dashboard`, JPEG MIME typ a limit 400 kB. Objekt je v súkromnom buckete `family-private` na ceste `<family-uuid>/dashboard/<random-uuid>.jpg` a zobrazuje sa cez časovo obmedzenú podpísanú URL.
 - Migrácia: `supabase/migrations/20261206161952_family_board_and_dashboard_events.sql`.
@@ -34,6 +36,8 @@ Tento dokument je širší doménový plán Mauli. Základný ER model, tabuľky
 - Ak profilové meno chýba, RPC použije zobrazené meno z účtu alebo časť prihlasovacieho mena pred `@`, bez vrátenia celej e-mailovej adresy. Pravidlo je vo verzii `20261206162944_board_member_display_fallback.sql`.
 - Stĺpcové granty príspevkov a pravidlá úpravy adresátov spevňuje `supabase/migrations/20261206162455_harden_family_board_permissions.sql`.
 - RPC `get_board_family_groups(uuid)` vracia len skupiny a aktívnych členov danej rodiny, aby nástenka vedela označiť adresátov po skupinách; migrácia je `supabase/migrations/20261206163420_board_recipient_groups.sql`.
+- `visible_to_all` zaznamenáva výslovný výber celej domácnosti. Staršie odkazy bez adresátov boli pri migrácii ponechané ako odkazy pre všetkých.
+- Migrácie sú `supabase/migrations/20261206173000_board_post_audience.sql` a `supabase/migrations/20261206173200_board_audience_column_grants.sql`.
 
 ## Spoločné tabuľky
 
@@ -54,11 +58,16 @@ Tento dokument je širší doménový plán Mauli. Základný ER model, tabuľky
 
 ## Financie
 
+- `expenses`: výdavok s názvom, sumou, kategóriou, dátumom, platiacim členom a voliteľným odkazom na dokončený nákupný zoznam. RLS riadi samostatné oprávnenia čítať, pridávať, upravovať a mazať výdavky.
 - `finance_expenses`: hlavička výdavku.
 - `finance_expense_items`: položky bločka/výdavku.
 - `finance_income`: príjmy.
 - `finance_categories`: kategórie a podkategórie.
 - `finance_records_links`: väzby finančných záznamov na vozidlo, zariadenie alebo inú udalosť, ak je vhodnejšie než priama polymorfná väzba.
+
+Dokončenie nákupného zoznamu vyžaduje označenie všetkých položiek, sumu a člena, ktorý nákup zaplatil. RPC `complete_shopping_purchase` v jednej transakcii uzavrie zoznam a vytvorí nadväzujúci výdavok; unikátna väzba bráni dvojitému zaúčtovaniu. Výdavky podporujú ručné pridanie, úpravu, mazanie a súhrny za dnešok, posledných 7 dní, 30 dní a 12 mesiacov. Meno aktívnych členov vracia RPC `get_finance_family_members(uuid)`.
+
+Migrácie: `20261206184500_shopping_purchases_and_expenses.sql`, `20261206185000_expense_member_names.sql` a `20261206185500_shopping_completion_integrity.sql`.
 
 Pravidlo: príjmy a výdavky musia mať oddelené čítacie aj zapisovacie oprávnenia a oddelené RLS. Agregácie nesmú prezradiť príjmy používateľovi bez oprávnenia.
 
@@ -96,7 +105,7 @@ Pravidlo: príjmy a výdavky musia mať oddelené čítacie aj zapisovacie oprá
 - `shopping_lists`
 - `shopping_list_items`
 
-Prvý online rez aplikácie používa jeden zoznam na rodinu; migrácia v `supabase/migrations/202612050001_household_core.sql` definuje vlastníctvo položiek a RLS. Migrácia zostáva lokálnym návrhom a pred aplikovaním vyžaduje samostatnú kontrolu/test v neprodukčnom projekte.
+Aktívny zoznam môže mať názov; po dokončení zostane v histórii a rodina môže vytvoriť ďalší. Položky ukladajú autora a voliteľného adresáta. Sumu nákupu spracuje `complete_shopping_purchase` a premietne ju do výdavkov.
 - voliteľne história zmien/označenia položiek
 
 ## Zariadenia
@@ -155,5 +164,4 @@ Dokumenty budú mať metadáta v `stored_files` a väzby na príslušné doméno
 4. Ako vytvoriť bezpečné typované väzby dokumentov na rôzne entity.
 5. Ako zabrániť duplicitným finančným záznamom pri tankovaní a servise.
 6. Ako navrhnúť RLS bez nebezpečných rekurzívnych policy závislostí.
-
 

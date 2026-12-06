@@ -230,6 +230,7 @@ export function CloudGate({ children }: { children: ReactNode }) {
   if (acceptInvite) return <AuthFrame><SetInitialPassword onComplete={() => { setAcceptInvite(false); setRefresh((value) => value + 1) }} /></AuthFrame>
   if (familyLoading) return <AuthFrame><p className="auth-copy">Načítavam rodinný priestor…</p></AuthFrame>
   if (familyError) return <AuthFrame><p className="auth-error" role="alert">{familyError}</p><button className="primary-button" type="button" onClick={() => setRefresh((value) => value + 1)}>Skúsiť znova</button></AuthFrame>
+  if (!family && isSystemAdmin) return <CloudContext.Provider value={{ client: supabase, user: session.user, family: { id: '', name: 'Správa Mauli' }, families, isSystemAdmin, selectFamily, refreshFamilies }}>{children}</CloudContext.Provider>
   if (!family) return <AuthFrame><RequestFamily user={session.user} request={familyRequest} onRefresh={refreshFamilies} /></AuthFrame>
   return <CloudContext.Provider value={{ client: supabase, user: session.user, family, families, isSystemAdmin, selectFamily, refreshFamilies }}>{children}</CloudContext.Provider>
 }

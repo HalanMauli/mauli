@@ -6,9 +6,12 @@ import TaskPlanner from './features/TaskPlanner'
 import FamilyManagementPage from './features/FamilyManagementPage'
 import FamilyBoard, { DashboardCountdown } from './features/FamilyBoard'
 import FamilyApprovalInbox from './features/FamilyApprovalInbox'
+import SystemAdminPage from './features/SystemAdminPage'
+import FinancePage from './features/FinancePage'
+import SharedShoppingPage from './features/SharedShoppingPage'
 
 type IconName = 'home' | 'map' | 'calendar' | 'bag' | 'more' | 'bell' | 'check' | 'arrow'
-type Route = 'home' | 'map' | 'calendar' | 'shopping' | 'more' | 'family' | 'board' | 'water' | 'gas' | 'electricity' | 'savings' | 'finance'
+type Route = 'home' | 'map' | 'calendar' | 'shopping' | 'more' | 'family' | 'board' | 'water' | 'gas' | 'electricity' | 'savings' | 'finance' | 'system-admin'
 type MenuName = 'family' | 'profile-sidebar' | 'profile-top' | 'notifications' | null
 
 function Icon({ name }: { name: IconName }) {
@@ -75,7 +78,7 @@ const initialDemoState: DemoState = {
 
 const routeNames: Record<Route, string> = {
   home: 'Domov', map: 'Mapa', calendar: 'Kalendár', shopping: 'Nákupy', more: 'Viac',
-  family: 'Členovia a role', board: 'Nástenka', water: 'Spotreba vody', gas: 'Spotreba plynu', electricity: 'Spotreba elektriny', savings: 'Sporenie', finance: 'Financie',
+  family: 'Členovia a role', board: 'Nástenka', water: 'Spotreba vody', gas: 'Spotreba plynu', electricity: 'Spotreba elektriny', savings: 'Sporenie', finance: 'Financie', 'system-admin': 'Správa Mauli',
 }
 
 function routeFromHash(hash: string): Route {
@@ -290,14 +293,16 @@ function ShoppingPage({ state, onToggle, onAdd, onRemove, shared }: {
 }
 
 function MorePage({ onNavigate }: { onNavigate: (route: Route) => void }) {
+  const cloud = useCloudSession()
   const modules: { route: Route; icon: string; title: string; description: string }[] = [
     { route: 'board', icon: '✉', title: 'Rodinná nástenka', description: 'Odkazy, pozdravy a malé fotky pre členov rodiny.' },
     { route: 'water', icon: '≈', title: 'Spotreba vody', description: 'Odpočty, graf a tarifa vodomeru.' },
     { route: 'gas', icon: '♨', title: 'Spotreba plynu', description: 'Odpočty, graf a tarifa plynomeru.' },
     { route: 'electricity', icon: 'ϟ', title: 'Spotreba elektriny', description: 'Odpočty, graf a tarifa elektromeru.' },
     { route: 'savings', icon: '✳', title: 'Rodinné sporenie', description: 'Cieľ rodinného výletu a jeho priebeh.' },
-    { route: 'finance', icon: '€', title: 'Financie', description: 'Ukážkový prehľad bez skutočných údajov.' },
+    { route: 'finance', icon: '€', title: 'Výdavky', description: 'Dokončené nákupy, ručné výdavky a súhrny za deň, týždeň, mesiac a rok.' },
     { route: 'family', icon: '⌂', title: 'Členovia a role', description: 'Pozývaj členov domácnosti a spravuj ich oprávnenia.' },
+    ...(cloud?.isSystemAdmin ? [{ route: 'system-admin' as const, icon: '⚙', title: 'Správa Mauli', description: 'Prehľad rodín, členov a systémových správcov.' }] : []),
   ]
   return <>
     <PageTitle eyebrow="RODINNÝ PRIESTOR" title="Viac pre domácnosť" copy="Vyber si ukážkový modul. Údaje slúžia len na vyskúšanie rozhrania." />
@@ -349,7 +354,7 @@ export default function App() {
   }, [cloud, demoState])
 
   useEffect(() => {
-    if (!cloud) { setCloudLoaded(true); return }
+    if (!cloud || !cloud.family.id) { setCloudLoaded(true); return }
     let active = true
     setCloudLoaded(false)
     setCloudError('')
@@ -358,7 +363,7 @@ export default function App() {
         .select('id,title,details,starts_at').eq('family_id', cloud.family.id).order('starts_at')
       if (eventError) throw eventError
       const { data: list, error: listError } = await cloud.client.from('shopping_lists')
-        .select('id').eq('family_id', cloud.family.id).maybeSingle()
+        .select('id').eq('family_id', cloud.family.id).eq('status', 'active').maybeSingle()
       if (listError) throw listError
       const itemRows = list
         ? await cloud.client.from('shopping_list_items').select('id,name,quantity,is_checked')
@@ -485,9 +490,10 @@ export default function App() {
     }
     setDemoState((current) => ({ ...current, events: current.events.filter((event) => event.id !== id) }))
   }
-  const currentNav = ['water', 'gas', 'electricity', 'savings', 'finance', 'family', 'board'].includes(route) ? 'more' : route
+  const currentNav = ['water', 'gas', 'electricity', 'savings', 'finance', 'family', 'board', 'system-admin'].includes(route) ? 'more' : route
 
   if (cloud && !cloudLoaded) return <div className="auth-screen"><p className="auth-copy">Načítavam zdieľané údaje…</p></div>
+  if (cloud?.isSystemAdmin && !cloud.family.id) return <SystemAdminPage />
 
   return (
     <div className="app-shell">
@@ -534,12 +540,14 @@ export default function App() {
           {route === 'home' && <HomePage state={demoState} onTaskToggle={toggleTask} onShoppingToggle={toggleShoppingItem} onNavigate={navigate} shared={Boolean(cloud)} />}
           {route === 'map' && <PrivateMapPage />}
           {route === 'calendar' && <><CalendarPage events={demoState.events} onAdd={addEvent} onRemove={removeEvent} shared={Boolean(cloud)} /><TaskPlanner /></>}
-          {route === 'shopping' && <ShoppingPage state={demoState} onToggle={toggleShoppingItem} onAdd={addShoppingItem} onRemove={removeShoppingItem} shared={Boolean(cloud)} />}
+          {route === 'shopping' && (cloud ? <SharedShoppingPage /> : <ShoppingPage state={demoState} onToggle={toggleShoppingItem} onAdd={addShoppingItem} onRemove={removeShoppingItem} shared={false} />)}
           {route === 'more' && <MorePage onNavigate={navigate} />}
           {route === 'board' && <FamilyBoard />}
           {route === 'family' && <FamilyManagementPage />}
+          {route === 'system-admin' && cloud?.isSystemAdmin && <SystemAdminPage />}
           {['water', 'gas', 'electricity'].includes(route) && <ConsumptionPage utility={route as 'water' | 'gas' | 'electricity'} />}
-          {['savings', 'finance'].includes(route) && <DetailPage route={route} onNavigate={navigate} />}
+          {route === 'finance' && <FinancePage />}
+          {route === 'savings' && <DetailPage route={route} onNavigate={navigate} />}
           <footer className="page-footer">Mauli <span>·</span> {cloud ? 'Kalendár, nákupy, merače, pôdorysy a pravidelné úlohy používajú Supabase.' : 'Ukážkový režim · záznamy zostávajú v tomto prehliadači.'}</footer>
         </div>
       </main>
