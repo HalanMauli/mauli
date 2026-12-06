@@ -411,6 +411,8 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .area-create-form input, .area-create-form select, .role-editor form > label input, .family-member-row select, .invite-link input { min-height: 40px; padding: 0 11px; border: 1px solid #e1e4da; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12px; }
 .family-admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .family-member-row { display: flex; min-height: 70px; align-items: center; gap: 12px; border-top: 1px solid #f0f1ec; }
+.map-marker-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #f0f1ec; color: #59614e; font-size: 11px; }
+.map-marker-row small { color: var(--muted); font-size: 9px; }
 .member-info { display: grid; min-width: 0; flex: 1; gap: 4px; }
 .member-info strong { overflow-wrap: anywhere; color: #37402f; font-size: 11px; }
 .member-info small, .role-list small { color: var(--muted); font-size: 10px; }

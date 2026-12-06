@@ -186,6 +186,21 @@ export default function MapPage() {
     }
     finally { setBusy(false) }
   }
+  const deleteMarker = async (marker: Marker) => {
+    if (!window.confirm(`Naozaj vymazať bod „${marker.label}“?`)) return
+    setBusy(true); setError(''); setMessage('')
+    try {
+      if (cloud) {
+        const removed = await cloud.client.from('property_plan_markers').delete().eq('family_id', cloud.family.id).eq('id', marker.id)
+        if (removed.error) throw removed.error
+      }
+      setMarkers((items) => items.filter((item) => item.id !== marker.id)); setMessage(`Bod „${marker.label}“ bol vymazaný.`)
+    } catch (err) {
+      const detailError = err instanceof Error ? ` (${err.message})` : ''
+      setError(`Bod sa nepodarilo vymazať. Over oprávnenie properties.delete.${detailError}`)
+    }
+    finally { setBusy(false) }
+  }
   const pointFromSvg = (event: ReactPointerEvent<SVGSVGElement>): Point => {
     const rect = event.currentTarget.getBoundingClientRect()
     return { x: Math.max(0, Math.min(1000, (event.clientX - rect.left) / rect.width * 1000)), y: Math.max(0, Math.min(700, (event.clientY - rect.top) / rect.height * 700)) }
@@ -224,7 +239,7 @@ export default function MapPage() {
         {current && <button className="text-button danger-text plan-delete-button" type="button" onClick={() => void deletePlan()} disabled={busy}>Vymazať tento pôdorys</button>}
         {(current || demoUrl) && <p className="card-footnote">Kliknutím na pôdorys pridaj označený bod. Obrázok sa nepridáva do verejného repozitára.</p>}
       </section>
-      <aside className="card room-detail"><p className="date-label">MIESTNOSTI A BODY</p><h2>{currentMarkers.length ? `${currentMarkers.length} označené miesta` : 'Zatiaľ bez bodov'}</h2>{currentMarkers.map((marker) => <div className="reading-row" key={marker.id}><span>{marker.label}</span><small>{Math.round(Number(marker.x_fraction) * 100)} %, {Math.round(Number(marker.y_fraction) * 100)} %</small></div>)}{pendingPoint && <form className="marker-form" onSubmit={saveMarker}><label>Názov bodu<input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Napríklad vodomer" maxLength={120} required autoFocus /></label><div><button className="primary-button" disabled={busy}>Uložiť bod</button><button type="button" className="text-button" onClick={() => setPendingPoint(null)}>Zrušiť</button></div></form>}<small>Klikni na miesto na pláne, ktoré chceš označiť.</small></aside>
+      <aside className="card room-detail"><p className="date-label">MIESTNOSTI A BODY</p><h2>{currentMarkers.length ? `${currentMarkers.length} označené miesta` : 'Zatiaľ bez bodov'}</h2>{currentMarkers.map((marker) => <div className="map-marker-row" key={marker.id}><span>{marker.label}</span><small>{Math.round(Number(marker.x_fraction) * 100)} %, {Math.round(Number(marker.y_fraction) * 100)} %</small><button type="button" className="text-button danger-text" onClick={() => void deleteMarker(marker)} disabled={busy}>Vymazať</button></div>)}{pendingPoint && <form className="marker-form" onSubmit={saveMarker}><label>Názov bodu<input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Napríklad vodomer" maxLength={120} required autoFocus /></label><div><button className="primary-button" disabled={busy}>Uložiť bod</button><button type="button" className="text-button" onClick={() => setPendingPoint(null)}>Zrušiť</button></div></form>}<small>Klikni na miesto na pláne, ktoré chceš označiť.</small></aside>
     </div>
   </>
 }
