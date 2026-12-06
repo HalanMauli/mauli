@@ -10,12 +10,24 @@
 - [x] Rozsah modulov a rodinný koncept načrtnutý
 - [x] Bezpečnostné kamery/RTSP/ONVIF sú mimo rozsahu
 - [x] Kamera telefónu schválená výhradne na fotografiu merača pre lokálne OCR s potvrdením používateľa
-- [ ] Technická architektúra schválená
-- [ ] ER model a RLS návrh schválený
-- [ ] GitHub repozitár vytvorený
-- [ ] Supabase projekt vytvorený
-- [ ] Základ aplikácie implementovaný
-- [x] Konkrétny prvý rez databázovej schémy a RLS pripravený lokálne na kontrolu (bez nasadenia)
+- [x] Technická architektúra schválená
+- [x] ER model a RLS návrh nasadené
+- [x] GitHub repozitár a GitHub Pages nasadenie vytvorené
+- [x] Supabase projekt vytvorený a základná schéma nasadená
+- [x] Základ aplikácie implementovaný
+- [x] Súkromný Storage bucket pre pôdorysy a fotografie meračov
+
+## Stav funkcií
+
+- [x] Prihlásenie cez Supabase Auth a založenie rodinného priestoru
+- [x] Zdieľané rodinné udalosti a nákupný zoznam
+- [x] Merače vody, plynu a elektriny; odpočty, tarify a grafy
+- [x] Odfotenie merača z mobilu a lokálne OCR s potvrdením odpočtu
+- [x] Opakované denné a týždenné úlohy s oddelenými výskytmi
+- [x] Nahratie pôdorysov 1. NP a 2. NP do súkromného Storage a interaktívne body
+- [ ] Pozývanie ďalších členov a nastavenie oprávnení z používateľského rozhrania
+- [ ] Financie, sporenie, sklad, zariadenia, vozidlá, záhrada, recepty a dokumenty
+- [ ] Bezpečnostné a mobilné testy s vytvorenými účtami a reálnymi fotografiami meračov
 
 ## Etapy
 
@@ -123,5 +135,6 @@
 ## Pravidlo postupu
 
 Každá etapa sa rozdelí na malé úlohy. Codex pred každou úlohou predloží plán a čaká na výslovné schválenie. Po dokončení aktualizuje tento súbor až po schválení používateľom.
+
 
 

@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useCloudSession } from './components/CloudGate'
+import ConsumptionPage from './features/ConsumptionPage'
+import PrivateMapPage from './features/MapPage'
+import TaskPlanner from './features/TaskPlanner'
 
 type IconName = 'home' | 'map' | 'calendar' | 'bag' | 'more' | 'bell' | 'check' | 'arrow'
-type Route = 'home' | 'map' | 'calendar' | 'shopping' | 'more' | 'water' | 'savings' | 'finance'
+type Route = 'home' | 'map' | 'calendar' | 'shopping' | 'more' | 'water' | 'gas' | 'electricity' | 'savings' | 'finance'
 type MenuName = 'family' | 'profile-sidebar' | 'profile-top' | 'notifications' | null
 
 function Icon({ name }: { name: IconName }) {
@@ -44,9 +47,10 @@ const initialShoppingItems: ShoppingItem[] = [
 ]
 
 type DemoEvent = { id: string; title: string; date: string; time: string; note: string }
+function demoDateOffset(offset: number) { const date = new Date(); date.setDate(date.getDate() + offset); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 const initialEvents: DemoEvent[] = [
-  { id: 'grandparents', title: 'Návšteva u starých rodičov', date: '2026-12-05', time: '15:30', note: 'Rodinný čas' },
-  { id: 'breakfast', title: 'Víkendové raňajky', date: '2026-12-06', time: '09:00', note: 'Spoločný plán' },
+  { id: 'grandparents', title: 'Návšteva u starých rodičov', date: demoDateOffset(1), time: '15:30', note: 'Ukážková rodinná udalosť' },
+  { id: 'breakfast', title: 'Spoločné raňajky', date: demoDateOffset(2), time: '09:00', note: 'Ukážková rodinná udalosť' },
 ]
 
 const storageKey = 'mauli.dashboard-demo.v1'
@@ -68,7 +72,7 @@ const initialDemoState: DemoState = {
 
 const routeNames: Record<Route, string> = {
   home: 'Domov', map: 'Mapa', calendar: 'Kalendár', shopping: 'Nákupy', more: 'Viac',
-  water: 'Spotreba vody', savings: 'Sporenie', finance: 'Financie',
+  water: 'Spotreba vody', gas: 'Spotreba plynu', electricity: 'Spotreba elektriny', savings: 'Sporenie', finance: 'Financie',
 }
 
 function routeFromHash(hash: string): Route {
@@ -97,7 +101,7 @@ function Navigation({ active, mobile, onNavigate }: { active: Route; mobile?: bo
   return (
     <nav className={mobile ? 'mobile-nav' : 'side-nav'} aria-label="Hlavná navigácia">
       {navigation.map((item) => {
-        const selected = active === item.route || (['water', 'savings', 'finance'].includes(active) && item.route === 'more')
+        const selected = active === item.route || (['water', 'gas', 'electricity', 'savings', 'finance'].includes(active) && item.route === 'more')
         return (
           <button className={`nav-item${selected ? ' nav-item--active' : ''}`} key={item.route} type="button"
             aria-current={selected ? 'page' : undefined} onClick={() => onNavigate(item.route)}>
@@ -128,24 +132,31 @@ function PageTitle({ eyebrow, title, copy, action }: { eyebrow: string; title: s
   )
 }
 
-function HomePage({ state, onTaskToggle, onShoppingToggle, onNavigate }: {
-  state: DemoState; onTaskToggle: (id: string) => void; onShoppingToggle: (id: string) => void; onNavigate: (route: Route) => void
+function HomePage({ state, onTaskToggle, onShoppingToggle, onNavigate, shared }: {
+  state: DemoState; onTaskToggle: (id: string) => void; onShoppingToggle: (id: string) => void; onNavigate: (route: Route) => void; shared: boolean
 }) {
   const items = [...initialShoppingItems, ...state.customShoppingItems].filter((item) => !state.removedShoppingItemIds.includes(item.id))
   const remaining = items.filter((item) => !state.shoppingItems[item.id]).length
+  const today = new Date()
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const utilityCards: { route: Route; title: string; icon: string; unit: string }[] = [
+    { route: 'water', title: 'Voda', icon: '≈', unit: 'm³' },
+    { route: 'gas', title: 'Plyn', icon: '♨', unit: 'm³' },
+    { route: 'electricity', title: 'Elektrina', icon: 'ϟ', unit: 'kWh' },
+  ]
 
   return (
     <>
       <section className="welcome-row" aria-labelledby="welcome-title">
         <div><p className="date-label">SPOLOČNÝ DOMOV, PREHĽADNE</p><h1 id="welcome-title">Dobrý deň <span aria-hidden="true">☀</span></h1><p className="welcome-copy">Tu je malý prehľad toho, čo vás dnes doma čaká.</p></div>
-        <div className="date-card"><span className="date-card__day">05</span><span><strong>DEC</strong><small>SOBOTA</small></span></div>
+        <div className="date-card"><span className="date-card__day">{today.getDate()}</span><span><strong>{today.toLocaleDateString('sk-SK', { month: 'short' }).replace('.', '').toUpperCase()}</strong><small>{today.toLocaleDateString('sk-SK', { weekday: 'long' }).toUpperCase()}</small></span></div>
       </section>
 
       <section className="dashboard-grid" aria-label="Prehľad domácnosti">
         <article className="card tasks-card">
           <SectionHeading title="Na dnes" action="Všetky úlohy" onAction={() => onNavigate('calendar')} />
-          <p className="card-subtitle">Tri malé veci pre pokojnejší deň.</p>
-          <ul className="task-list">
+          <p className="card-subtitle">{shared ? 'Pravidelné úlohy sa spravujú v kalendári.' : 'Ukážkové úlohy v tomto prehliadači.'}</p>
+          {!shared && <ul className="task-list">
             {initialTasks.map((task) => {
               const done = Boolean(state.tasks[task.id])
               return <li className={`task-row${done ? ' task-row--done' : ''}`} key={task.id}>
@@ -156,8 +167,8 @@ function HomePage({ state, onTaskToggle, onShoppingToggle, onNavigate }: {
                 <span className="task-row__title">{task.title}</span><span className="task-row__time">{done ? 'Hotovo' : task.time}</span>
               </li>
             })}
-          </ul>
-          <div className="card-footnote"><span className="status-dot" /> Ukážkové údaje · zmeny sa ukladajú v tomto prehliadači</div>
+          </ul>}
+          <div className="card-footnote"><span className="status-dot" /> {shared ? 'Úlohy sa ukladajú v Supabase.' : 'Ukážkové údaje · zmeny zostávajú v tomto prehliadači.'}</div>
         </article>
 
         <article className="card calendar-card">
@@ -165,7 +176,7 @@ function HomePage({ state, onTaskToggle, onShoppingToggle, onNavigate }: {
           <p className="card-subtitle">Udalosti, ktoré sa oplatí mať na očiach.</p>
           {state.events.slice().sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)).slice(0, 2).map((event, index) => (
             <div className={`event-row${index ? ' event-row--tomorrow' : ''}`} key={event.id}>
-              <div className="event-date"><strong>{event.time}</strong><span>{event.date === '2026-12-05' ? 'DNES' : 'PLÁN'}</span></div><div className="event-marker" aria-hidden="true" />
+              <div className="event-date"><strong>{event.time}</strong><span>{event.date === todayKey ? 'DNES' : 'PLÁN'}</span></div><div className="event-marker" aria-hidden="true" />
               <div className="event-detail"><strong>{event.title}</strong><span>{event.note || 'Ukážková udalosť'}</span></div>
             </div>
           ))}
@@ -187,59 +198,18 @@ function HomePage({ state, onTaskToggle, onShoppingToggle, onNavigate }: {
           <div className="shopping-footer"><span>{remaining} z {items.length} položiek zostáva</span><span className="mini-avatar-stack"><i>M</i><i>R</i></span></div>
         </article>
 
-        <button className="card card-button consumption-card" type="button" onClick={() => onNavigate('water')}>
-          <div className="card-topline"><span className="card-icon card-icon--water" aria-hidden="true">≈</span><span className="demo-label">DEMO</span></div>
-          <h2>Spotreba vody</h2><p className="card-subtitle">Posledný odpočet · ukážkový údaj</p>
-          <div className="consumption-value">128,4 <span>m³</span></div><div className="consumption-bottom"><span>Dom · vodomer</span><span>2. decembra</span></div>
-          <div className="sparkline" aria-label="Dekoratívny ukážkový graf"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div>
+        {utilityCards.map((item, index) => <button className={`card card-button consumption-card utility-shortcut utility-shortcut--${index}`} type="button" key={item.route} onClick={() => onNavigate(item.route)}>
+          <div className="card-topline"><span className="card-icon card-icon--water" aria-hidden="true">{item.icon}</span><span className="demo-label">MERAČ</span></div>
+          <h2>Spotreba · {item.title.toLowerCase()}</h2><p className="card-subtitle">Odpočty, graf a tarifa</p><div className="consumption-value">— <span>{item.unit}</span></div>
           <span className="card-link-hint">Otvoriť prehľad <Icon name="arrow" /></span>
-        </button>
-
-        <button className="card card-button savings-card" type="button" onClick={() => onNavigate('savings')}>
-          <div className="card-topline"><span className="card-icon card-icon--goal" aria-hidden="true">✳</span><span className="demo-label">DEMO</span></div>
-          <h2>Rodinný výlet</h2><p className="card-subtitle">Spoločný cieľ sporenia</p>
-          <div className="goal-amount"><strong>680 €</strong><span>z cieľa 1 000 €</span></div><div className="progress-track" role="img" aria-label="Ukážkový cieľ je naplnený na 68 percent"><span /></div>
-          <div className="goal-footer"><span>68 % splnené</span><span>Ukážkový cieľ</span></div><span className="card-link-hint">Otvoriť cieľ <Icon name="arrow" /></span>
-        </button>
-
-        <button className="card finance-card card-button" type="button" onClick={() => onNavigate('finance')}>
-          <div className="finance-card__icon" aria-hidden="true">◌</div><div><h2>Finančný prehľad</h2><p>Ukážkové hodnoty, bez pripojených finančných údajov.</p></div>
-          <span className="finance-card__lock">Demo prehľad</span>
-        </button>
+        </button>)}
       </section>
     </>
   )
 }
 
-function MapPage() {
-  const rooms = [
-    { id: 'kitchen', name: 'Kuchyňa', detail: 'Vodomer · kuchynské spotrebiče', items: '4 evidované veci' },
-    { id: 'living', name: 'Obývačka', detail: 'Televízor · rodinná knižnica', items: '8 evidovaných vecí' },
-    { id: 'bedroom', name: 'Spálňa', detail: 'Úložný priestor · posteľ', items: '3 evidované veci' },
-    { id: 'garden', name: 'Záhrada', detail: 'Bylinky · záhradné náradie', items: '6 evidovaných vecí' },
-  ]
-  const [selected, setSelected] = useState(rooms[0].id)
-  const room = rooms.find((item) => item.id === selected) ?? rooms[0]
-  return <>
-    <PageTitle eyebrow="RODINNÝ PRIESTOR" title="Mapa domova" copy="Ukážkový pôdorys. Vyber miestnosť a pozri si, čo je v nej evidované." />
-    <div className="map-layout">
-      <section className="card floor-plan" aria-label="Ukážkový pôdorys domácnosti">
-        <div className="section-heading"><h2>Dom · prízemie</h2><span className="demo-label">UKÁŽKA</span></div>
-        <div className="room-grid">
-          {rooms.map((item) => <button key={item.id} type="button" className={`room-tile${selected === item.id ? ' room-tile--active' : ''}`}
-            aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>
-            <span className="room-symbol"><Icon name="home" /></span><strong>{item.name}</strong><small>{item.items}</small>
-          </button>)}
-        </div>
-        <p className="card-footnote"><span className="status-dot" /> Ilustračný pôdorys bez skutočných rozmerov</p>
-      </section>
-      <aside className="card room-detail"><p className="date-label">VYBRANÁ MIESTNOSŤ</p><h2>{room.name}</h2><p>{room.detail}</p><strong>{room.items}</strong><div className="room-pin"><span>•</span> Ukážkový bod na mape</div></aside>
-    </div>
-  </>
-}
-
-function CalendarPage({ events, tasks, onTaskToggle, onAdd, onRemove, shared }: {
-  events: DemoEvent[]; tasks: Record<string, boolean>; onTaskToggle: (id: string) => void; onAdd: (event: DemoEvent) => void; onRemove: (id: string) => void; shared: boolean
+function CalendarPage({ events, onAdd, onRemove, shared }: {
+  events: DemoEvent[]; onAdd: (event: DemoEvent) => void; onRemove: (id: string) => void; shared: boolean
 }) {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -270,21 +240,6 @@ function CalendarPage({ events, tasks, onTaskToggle, onAdd, onRemove, shared }: 
         <div className="form-row"><label>Dátum<input name="date" type="date" required /></label><label>Čas<input name="time" type="time" required /></label></div>
         <button className="primary-button" type="submit">Pridať do kalendára</button>
       </form>
-      <section className="card page-card task-manager-card"><div className="section-heading"><h2>Ukážkové úlohy</h2><span className="demo-label">LOKÁLNE</span></div>
-        <p className="card-subtitle">Opakované a zdieľané úlohy sa pripoja v ďalšom kroku.</p>
-        <ul className="task-list">
-          {initialTasks.map((task) => {
-            const done = Boolean(tasks[task.id])
-            return <li className={`task-row${done ? ' task-row--done' : ''}`} key={task.id}>
-              <button className="task-check" type="button" role="checkbox" aria-checked={done}
-                aria-label={`${done ? 'Označiť ako čakajúcu' : 'Označiť ako hotovú'}: ${task.title}`} onClick={() => onTaskToggle(task.id)}>
-                {done && <Icon name="check" />}
-              </button>
-              <span className="task-row__title">{task.title}</span><span className="task-row__time">{done ? 'Hotovo' : task.time}</span>
-            </li>
-          })}
-        </ul>
-      </section>
     </div>
   </>
 }
@@ -332,7 +287,9 @@ function ShoppingPage({ state, onToggle, onAdd, onRemove, shared }: {
 
 function MorePage({ onNavigate }: { onNavigate: (route: Route) => void }) {
   const modules: { route: Route; icon: string; title: string; description: string }[] = [
-    { route: 'water', icon: '≈', title: 'Spotreba vody', description: 'Ukážkový odpočet a prehľad spotreby.' },
+    { route: 'water', icon: '≈', title: 'Spotreba vody', description: 'Odpočty, graf a tarifa vodomeru.' },
+    { route: 'gas', icon: '♨', title: 'Spotreba plynu', description: 'Odpočty, graf a tarifa plynomeru.' },
+    { route: 'electricity', icon: 'ϟ', title: 'Spotreba elektriny', description: 'Odpočty, graf a tarifa elektromeru.' },
     { route: 'savings', icon: '✳', title: 'Rodinné sporenie', description: 'Cieľ rodinného výletu a jeho priebeh.' },
     { route: 'finance', icon: '€', title: 'Financie', description: 'Ukážkový prehľad bez skutočných údajov.' },
   ]
@@ -440,7 +397,10 @@ export default function App() {
   }, [])
 
   const navigate = (next: Route) => {
-    if (next !== route) window.history.pushState({ route: next }, '', `#/${next}`)
+    if (next !== route) {
+      const demoQuery = new URLSearchParams(window.location.search).get('demo') === '1' ? '?demo=1' : ''
+      window.history.pushState({ route: next }, '', `${window.location.pathname}${demoQuery}#/${next}`)
+    }
     setRoute(next)
     setMenu(null)
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -518,7 +478,7 @@ export default function App() {
     }
     setDemoState((current) => ({ ...current, events: current.events.filter((event) => event.id !== id) }))
   }
-  const currentNav = ['water', 'savings', 'finance'].includes(route) ? 'more' : route
+  const currentNav = ['water', 'gas', 'electricity', 'savings', 'finance'].includes(route) ? 'more' : route
 
   if (cloud && !cloudLoaded) return <div className="auth-screen"><p className="auth-copy">Načítavam zdieľané údaje…</p></div>
 
@@ -548,7 +508,7 @@ export default function App() {
         <header className="topbar">
           <div className="breadcrumb"><span>Rodina</span><span aria-hidden="true">/</span><strong>{routeNames[route]}</strong></div>
           <div className="topbar__actions">
-            <span className="demo-badge"><span /> {cloud ? 'Online · vybrané moduly' : 'Lokálne demo'}</span>
+            <span className="demo-badge"><span /> {cloud ? 'Súkromný rodinný priestor' : 'Lokálna ukážka'}</span>
             <div className="menu-anchor top-menu-anchor">
               <button className="icon-button notification-button" type="button" aria-label="Upozornenia" aria-expanded={menu === 'notifications'} onClick={() => toggleMenu('notifications')}>
                 <Icon name="bell" /><span className="notification-dot" />
@@ -564,16 +524,18 @@ export default function App() {
 
         <div className="page-content">
           {cloudError && <p className="auth-error" role="status">{cloudError}</p>}
-          {route === 'home' && <HomePage state={demoState} onTaskToggle={toggleTask} onShoppingToggle={toggleShoppingItem} onNavigate={navigate} />}
-          {route === 'map' && <MapPage />}
-          {route === 'calendar' && <CalendarPage events={demoState.events} tasks={demoState.tasks} onTaskToggle={toggleTask} onAdd={addEvent} onRemove={removeEvent} shared={Boolean(cloud)} />}
+          {route === 'home' && <HomePage state={demoState} onTaskToggle={toggleTask} onShoppingToggle={toggleShoppingItem} onNavigate={navigate} shared={Boolean(cloud)} />}
+          {route === 'map' && <PrivateMapPage />}
+          {route === 'calendar' && <><CalendarPage events={demoState.events} onAdd={addEvent} onRemove={removeEvent} shared={Boolean(cloud)} /><TaskPlanner /></>}
           {route === 'shopping' && <ShoppingPage state={demoState} onToggle={toggleShoppingItem} onAdd={addShoppingItem} onRemove={removeShoppingItem} shared={Boolean(cloud)} />}
           {route === 'more' && <MorePage onNavigate={navigate} />}
-          {['water', 'savings', 'finance'].includes(route) && <DetailPage route={route} onNavigate={navigate} />}
-          <footer className="page-footer">Mauli <span>·</span> {cloud ? 'Kalendár a nákupy sa ukladajú v Supabase; ostatné moduly sú zatiaľ ukážkové.' : 'Lokálne ukážkové demo · bez pripojených rodinných údajov'}</footer>
+          {['water', 'gas', 'electricity'].includes(route) && <ConsumptionPage utility={route as 'water' | 'gas' | 'electricity'} />}
+          {['savings', 'finance'].includes(route) && <DetailPage route={route} onNavigate={navigate} />}
+          <footer className="page-footer">Mauli <span>·</span> {cloud ? 'Kalendár, nákupy, merače, pôdorysy a pravidelné úlohy používajú Supabase.' : 'Ukážkový režim · záznamy zostávajú v tomto prehliadači.'}</footer>
         </div>
       </main>
       <Navigation active={currentNav as Route} mobile onNavigate={navigate} />
     </div>
   )
 }
+

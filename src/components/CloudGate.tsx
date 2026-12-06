@@ -47,6 +47,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
       {error && <p className="auth-error" role="alert">{error}</p>}
       <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Prihlasujem…' : 'Prihlásiť sa'}</button>
     </form>
+    <a className="secondary-button demo-entry" href="?demo=1">Vyskúšať ukážku bez prihlásenia</a>
     <p className="auth-note">Registrácia je zatvorená. Účty členov sa pridajú cez pozývací postup v ďalšej etape.</p>
   </>
 }
@@ -124,7 +125,7 @@ export function CloudGate({ children }: { children: ReactNode }) {
     return () => { active = false }
   }, [session?.user.id, refresh])
 
-  if (!supabase) return <>{children}</>
+  if (!supabase || new URLSearchParams(window.location.search).get('demo') === '1') return <>{children}</>
   if (loading) return <AuthFrame><p className="auth-copy">Overujem prihlásenie…</p></AuthFrame>
   if (!session) return <AuthFrame><SignIn onSignedIn={setSession} /></AuthFrame>
   if (familyLoading) return <AuthFrame><p className="auth-copy">Načítavam rodinný priestor…</p></AuthFrame>
@@ -132,4 +133,5 @@ export function CloudGate({ children }: { children: ReactNode }) {
   if (!family) return <AuthFrame><CreateFamily user={session.user} onCreated={() => setRefresh((value) => value + 1)} /></AuthFrame>
   return <CloudContext.Provider value={{ client: supabase, user: session.user, family }}>{children}</CloudContext.Provider>
 }
+
 

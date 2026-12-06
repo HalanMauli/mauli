@@ -1,7 +1,16 @@
 # Mauli – štartovací balík
 
-Tento balík obsahuje projektovú dokumentáciu pre Codex. **Nie je to hotová aplikácia.**
-Najskôr si prečítaj tento súbor a potom postupuj podľa krokov.
+Tento priečinok obsahuje aplikáciu Mauli a jej projektovú dokumentáciu. Aplikácia sa publikuje na GitHub Pages a používa Supabase na súkromné rodinné údaje. Hlavné nasadené časti a zostávajúce etapy sú opísané v `ROADMAP.md`.
+
+## Aktuálna prevádzka
+
+- Verejná stránka: `https://halanmauli.github.io/mauli/`.
+- Ukážka bez účtu: pridaj `?demo=1` za adresu stránky. Ukážkové zmeny sa ukladajú iba do prehliadača.
+- Súkromný režim vyžaduje používateľa vytvoreného v Supabase Authentication a členstvo v rodinnom priestore.
+- Pôdorysy zvoľ cez aplikáciu po prihlásení; ukladajú sa do súkromného Storage bucketu, nikdy do verejného repozitára.
+- Pri lokálnom vývoji použi Node.js 22.12 alebo novší, `npm ci` a `npm run dev`.
+
+Zvyšok tohto súboru je pôvodný štartovací návod a môže obsahovať kroky, ktoré už boli dokončené. Aktuálny stav sleduj v `ROADMAP.md`.
 
 ## 1. Čo si pripraviť
 
@@ -110,3 +119,4 @@ Schválenie jednej úlohy neznamená schválenie ďalších úloh. Ak Codex poč
 - GitHub Pages je statický hosting; databáza, autentifikácia a súbory budú v Supabase.
 - GitHub Pages deployment môže vyžadovať správne nastavenie Vite `base` path.
 - Doménové tajomstvá a heslá sa nikdy neukladajú do Git repozitára.
+

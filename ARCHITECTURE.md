@@ -1,4 +1,4 @@
-# Mauli – technická architektúra (návrh na schválenie)
+# Mauli – technická architektúra a aktuálny základ
 
 ## Cieľová platforma
 
@@ -7,8 +7,8 @@
 - Supabase: PostgreSQL, Auth, Storage.
 - Supabase Edge Functions iba pri potrebe dôveryhodnej serverovej logiky.
 - PWA pre inštaláciu a základné mobilné používanie.
-- Recharts pre grafy, ak sa potvrdí vhodnosť.
-- Tesseract.js alebo iné lokálne OCR až po overení výkonu a kvality; rozpoznaná hodnota zostáva návrhom až do potvrdenia používateľom.
+- Grafy spotreby sú vykreslené priamo v SVG bez ďalšej grafovej knižnice.
+- Tesseract.js vykonáva OCR fotografie v prehliadači; jazykový model sa stiahne z CDN pri prvom použití. Rozpoznaná hodnota zostáva návrhom až do potvrdenia používateľom.
 - Kamera telefónu sa otvára iba na používateľovu akciu na odfotenie merača. Bezpečnostné kamery ani živý prenos sa neimplementujú.
 
 ## Zásady
@@ -94,7 +94,8 @@ Pred implementáciou potvrdiť:
 - či sa použije Supabase Realtime a v ktorých moduloch,
 - limity a formáty Storage,
 - stratégiu zálohovania a obnovy,
-- OCR knižnicu a jej reálnu kvalitu,
+- presnosť OCR na reálnych fotografiách meračov,
 - spôsob mobilného fotografovania merača cez HTTPS/LAN a kompatibilitu prehliadačov,
 - či sú potrebné Edge Functions,
 - testovaciu stratégiu RLS.
+

@@ -1,6 +1,6 @@
 # Mauli – koncepčný databázový návrh
 
-Tento dokument je širší doménový plán Mauli. Konkrétny prvý rez ER schémy, typov, indexov, obmedzení a RLS je pripravený v `docs/ER_MODEL.md`, `docs/RLS_STORAGE_POLICY.md` a v návrhovej migrácii `supabase/migrations/202612050001_household_core.sql`. Migrácia je lokálny návrh na kontrolu; nebola spustená. Ostatné moduly zostávajú v koncepčnom stave.
+Tento dokument je širší doménový plán Mauli. Základný ER model, tabuľky a RLS sú nasadené v Supabase cez migráciu `202612050001_household_core`. Súkromný bucket `family-private` s limitom 20 MB a povolenými typmi obrázkov a PDF bol nastavený migráciou `202612060001_private_storage_bucket`. Aktuálna aplikácia používa databázu pre rodinné udalosti, nákupy, merače, odpočty, tarify, pôdorysy, body v pláne a opakované úlohy. Financie, sporenie a ostatné doménové moduly zostávajú na ďalšie etapy.
 
 ## Základ identity a rodiny
 
@@ -133,4 +133,5 @@ Dokumenty budú mať metadáta v `stored_files` a väzby na príslušné doméno
 4. Ako vytvoriť bezpečné typované väzby dokumentov na rôzne entity.
 5. Ako zabrániť duplicitným finančným záznamom pri tankovaní a servise.
 6. Ako navrhnúť RLS bez nebezpečných rekurzívnych policy závislostí.
+
 
