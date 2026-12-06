@@ -3,6 +3,7 @@ import type { Session, User } from '@supabase/supabase-js'
 import { inviteCallbackAtLoad, supabase } from '../lib/supabase'
 
 const shouldAcceptInvite = inviteCallbackAtLoad || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('accept-invite') === '1')
+const recoveryHashAtLoad = typeof window !== 'undefined' && new URLSearchParams(window.location.hash.slice(1)).get('type') === 'recovery'
 
 type Family = { id: string; name: string }
 type FamilyRequest = { id: string; family_name: string; status: 'pending' | 'approved' | 'rejected'; created_at: string }
@@ -23,6 +24,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   const [notice, setNotice] = useState('')
   const [registering, setRegistering] = useState(false)
   const [magicLink, setMagicLink] = useState(false)
+  const [forgotPassword, setForgotPassword] = useState(false)
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -33,7 +35,12 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
     const email = String(data.get('email') ?? '').trim()
     const password = String(data.get('password') ?? '')
     try {
-      if (registering) {
+      if (forgotPassword) {
+        const redirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).toString()
+        const { error: recoveryError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo })
+        if (recoveryError) setError('Žiadosť o obnovu hesla sa nepodarilo odoslať. Skús to znova o chvíľu.')
+        else setNotice('Ak je tento e-mail zaregistrovaný, poslali sme naň odkaz na obnovu hesla. Skontroluj aj priečinok Spam.')
+      } else if (registering) {
         const fullName = String(data.get('fullName') ?? '').trim()
         const redirectTo = new URL(import.meta.env.BASE_URL, window.location.origin).toString()
         const { data: result, error: signUpError } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo, data: { full_name: fullName } } })
@@ -58,18 +65,20 @@ function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   }
 
   return <>
-    <p className="auth-eyebrow">RODINNÝ PRIESTOR</p><h1>{registering ? 'Vytvor si účet Mauli' : 'Prihlásenie do Mauli'}</h1>
-    <p className="auth-copy">{registering ? 'Po potvrdení e-mailu môžeš požiadať o vlastnú domácnosť.' : 'Prihlás sa do svojho rodinného priestoru.'}</p>
+    <p className="auth-eyebrow">RODINNÝ PRIESTOR</p><h1>{forgotPassword ? 'Obnova hesla' : registering ? 'Vytvor si účet Mauli' : 'Prihlásenie do Mauli'}</h1>
+    <p className="auth-copy">{forgotPassword ? 'Zadaj e-mail priradený k účtu. Pošleme ti bezpečný odkaz na nastavenie nového hesla.' : registering ? 'Po potvrdení e-mailu môžeš požiadať o vlastnú domácnosť.' : 'Prihlás sa do svojho rodinného priestoru.'}</p>
     <form className="auth-form" onSubmit={submit}>
       {registering && <label>Meno a priezvisko<input name="fullName" type="text" autoComplete="name" maxLength={120} required /></label>}
       <label>E-mail<input name="email" type="email" autoComplete="username" required /></label>
-      <label>Heslo<input name="password" type="password" autoComplete={registering ? 'new-password' : 'current-password'} minLength={8} required /></label>
+      {!forgotPassword && <label>Heslo<input name="password" type="password" autoComplete={registering ? 'new-password' : 'current-password'} minLength={8} required /></label>}
       {error && <p className="auth-error" role="alert">{error}</p>}
       {notice && <p className="notice-message" role="status">{notice}</p>}
-      <button className="primary-button" type="submit" disabled={busy}>{busy ? registering ? 'Vytváram účet…' : 'Prihlasujem…' : registering ? 'Vytvoriť účet' : magicLink ? 'Poslať prihlasovací odkaz' : 'Prihlásiť sa'}</button>
+      <button className="primary-button" type="submit" disabled={busy}>{busy ? forgotPassword ? 'Odosielam…' : registering ? 'Vytváram účet…' : 'Prihlasujem…' : forgotPassword ? 'Poslať odkaz na obnovu' : registering ? 'Vytvoriť účet' : magicLink ? 'Poslať prihlasovací odkaz' : 'Prihlásiť sa'}</button>
     </form>
-    <button className="text-button" type="button" onClick={() => { setRegistering((value) => !value); setError(''); setNotice('') }}>{registering ? 'Už mám účet – prihlásiť sa' : 'Vytvoriť nový účet'}</button>
-    {!registering && <button className="text-button" type="button" onClick={() => { setMagicLink((value) => !value); setError(''); setNotice('') }}>{magicLink ? 'Prihlásiť sa heslom' : 'Prihlásiť sa e-mailovým odkazom'}</button>}
+    {forgotPassword ? <button className="text-button" type="button" onClick={() => { setForgotPassword(false); setError(''); setNotice('') }}>Späť na prihlásenie</button> : <>
+      <button className="text-button" type="button" onClick={() => { setRegistering((value) => !value); setError(''); setNotice('') }}>{registering ? 'Už mám účet – prihlásiť sa' : 'Vytvoriť nový účet'}</button>
+      {!registering && <><button className="text-button" type="button" onClick={() => { setForgotPassword(true); setMagicLink(false); setError(''); setNotice('') }}>Zabudol/a som heslo</button><button className="text-button" type="button" onClick={() => { setMagicLink((value) => !value); setError(''); setNotice('') }}>{magicLink ? 'Prihlásiť sa heslom' : 'Prihlásiť sa e-mailovým odkazom'}</button></>}
+    </>}
     <a className="secondary-button demo-entry" href="?demo=1">Vyskúšať ukážku bez prihlásenia</a>
     <p className="auth-note">Novú domácnosť vytvoríme až po potvrdení systémovým správcom Mauli.</p>
   </>
@@ -142,6 +151,38 @@ function SetInitialPassword({ onComplete }: { onComplete: () => void }) {
   </>
 }
 
+function ResetPassword({ onComplete }: { onComplete: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!supabase) return
+    const form = new FormData(event.currentTarget)
+    const password = String(form.get('password') ?? '')
+    const confirmation = String(form.get('confirmation') ?? '')
+    if (password.length < 8) { setError('Heslo musí mať aspoň 8 znakov.'); return }
+    if (password !== confirmation) { setError('Heslá sa nezhodujú.'); return }
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password })
+      if (updateError) setError('Nové heslo sa nepodarilo uložiť. Odkaz mohol vypršať; požiadaj o nový.')
+      else { setNotice('Heslo bolo zmenené. Otváram tvoj rodinný priestor…'); window.history.replaceState({}, '', new URL(import.meta.env.BASE_URL, window.location.origin).toString()); onComplete() }
+    } catch { setError('Supabase momentálne neodpovedá. Skontroluj pripojenie a skús to znova.') }
+    finally { setBusy(false) }
+  }
+  return <>
+    <p className="auth-eyebrow">ZABEZPEČENIE ÚČTU</p><h1>Nastav nové heslo</h1>
+    <p className="auth-copy">Odkaz je overený. Zadaj nové heslo a zopakuj ho na potvrdenie.</p>
+    <form className="auth-form" onSubmit={(event) => void submit(event)}>
+      <label>Nové heslo<input name="password" type="password" autoComplete="new-password" minLength={8} required /></label>
+      <label>Zopakuj nové heslo<input name="confirmation" type="password" autoComplete="new-password" minLength={8} required /></label>
+      {error && <p className="auth-error" role="alert">{error}</p>}{notice && <p className="notice-message" role="status">{notice}</p>}
+      <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Mením heslo…' : 'Uložiť nové heslo'}</button>
+    </form>
+  </>
+}
+
 export function CloudGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(Boolean(supabase))
@@ -153,6 +194,7 @@ export function CloudGate({ children }: { children: ReactNode }) {
   const [familyError, setFamilyError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [acceptInvite, setAcceptInvite] = useState(shouldAcceptInvite)
+  const [resetPassword, setResetPassword] = useState(recoveryHashAtLoad)
   const userIdRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -168,6 +210,7 @@ export function CloudGate({ children }: { children: ReactNode }) {
     })
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if ((event === 'INITIAL_SESSION' || event === 'SIGNED_IN') && new URLSearchParams(window.location.hash.slice(1)).get('type') === 'invite') setAcceptInvite(true)
+      if (event === 'PASSWORD_RECOVERY') setResetPassword(true)
       const nextUserId = nextSession?.user.id ?? null
       const userChanged = nextUserId !== userIdRef.current
       userIdRef.current = nextUserId
@@ -227,6 +270,7 @@ export function CloudGate({ children }: { children: ReactNode }) {
   if (!supabase || new URLSearchParams(window.location.search).get('demo') === '1') return <>{children}</>
   if (loading) return <AuthFrame><p className="auth-copy">Overujem prihlásenie…</p></AuthFrame>
   if (!session) return <AuthFrame><SignIn onSignedIn={setSession} /></AuthFrame>
+  if (resetPassword) return <AuthFrame><ResetPassword onComplete={() => { setResetPassword(false); setRefresh((value) => value + 1) }} /></AuthFrame>
   if (acceptInvite) return <AuthFrame><SetInitialPassword onComplete={() => { setAcceptInvite(false); setRefresh((value) => value + 1) }} /></AuthFrame>
   if (familyLoading) return <AuthFrame><p className="auth-copy">Načítavam rodinný priestor…</p></AuthFrame>
   if (familyError) return <AuthFrame><p className="auth-error" role="alert">{familyError}</p><button className="primary-button" type="button" onClick={() => setRefresh((value) => value + 1)}>Skúsiť znova</button></AuthFrame>
