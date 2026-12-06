@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useCloudSession } from '../components/CloudGate'
+import PushNotificationSettings from './PushNotificationSettings'
 
 type NotificationItem = { id: string; category: 'board' | 'task' | 'event' | 'shopping' | 'invitation'; title: string; detail: string; createdAt: string; route: 'board' | 'calendar' | 'shopping' }
 type BoardRow = { id: string; title: string; created_at: string; created_by: string }
@@ -94,6 +95,7 @@ export default function NotificationInbox({ open, onCountChange, onNavigate, chi
       </li>)}</ul>
     </> : !error && <p className="empty-note">Zatiaľ nemáš žiadne nové odkazy, nesplnené úlohy, nákupy ani blížiace sa udalosti.</p>}
     {children}
+    <PushNotificationSettings />
   </div>
 }
 
