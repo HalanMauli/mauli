@@ -26,10 +26,17 @@ function demoRead(): DemoData {
   catch { return { meters: [], readings: [], tariffs: [] } }
 }
 function shortDate(value: string) { return new Date(value).toLocaleDateString('sk-SK', { day: 'numeric', month: 'short', year: 'numeric' }) }
-function chartPath(values: number[], width = 620, height = 190) {
-  if (!values.length) return ''
+function chartPoints(readings: Reading[], width = 620, height = 190) {
+  if (!readings.length) return []
+  const values = readings.map((reading) => Number(reading.value))
   const min = Math.min(...values); const max = Math.max(...values); const span = max - min || 1
-  return values.map((value, i) => `${i ? 'L' : 'M'} ${12 + i * (width - 24) / Math.max(values.length - 1, 1)} ${height - 12 - (value - min) / span * (height - 28)}`).join(' ')
+  const times = readings.map((reading) => new Date(reading.read_at).getTime())
+  const firstTime = Math.min(...times); const timeSpan = Math.max(...times) - firstTime
+  return readings.map((reading, index) => ({
+    reading,
+    x: timeSpan ? 12 + (times[index] - firstTime) / timeSpan * (width - 24) : 12 + index * (width - 24) / Math.max(readings.length - 1, 1),
+    y: height - 12 - (Number(reading.value) - min) / span * (height - 28),
+  }))
 }
 async function createNumericOcrWorker(onProgress: (progress: number) => void) {
   const [tesseract, workerAsset, coreAsset] = await Promise.all([
@@ -100,6 +107,9 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
   const [recognizedValues, setRecognizedValues] = useState<{ text: string; confidence: number }[]>([])
   const [dragAnchor, setDragAnchor] = useState<{ x: number; y: number } | null>(null)
   const [ocrText, setOcrText] = useState('')
+  const [chartFrom, setChartFrom] = useState('')
+  const [chartTo, setChartTo] = useState('')
+  const [chartIndex, setChartIndex] = useState(0)
 
   useEffect(() => {
     if (!cloud) { localStorage.setItem(demoKey, JSON.stringify(data)); return }
@@ -126,7 +136,17 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
   const readings = useMemo(() => data.readings.filter((item) => item.meter_id === meter?.id).slice().sort((a, b) => a.read_at.localeCompare(b.read_at)), [data.readings, meter?.id])
   const last = readings.at(-1)
   const deltas = readings.slice(1).map((item, index) => Math.max(0, Number(item.value) - Number(readings[index].value)))
-  const path = chartPath(deltas)
+  const chartReadings = readings.filter((item) => (!chartFrom || item.read_at.slice(0, 10) >= chartFrom) && (!chartTo || item.read_at.slice(0, 10) <= chartTo))
+  const points = chartPoints(chartReadings)
+  const chartPath = points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')
+  const selectedChartIndex = Math.min(chartIndex, Math.max(0, points.length - 1))
+  const selectedChartPoint = points[selectedChartIndex]
+  const selectNearestChartPoint = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    if (!bounds.width || !points.length) return
+    const x = (event.clientX - bounds.left) / bounds.width * 620
+    setChartIndex(points.reduce((best, point, index) => Math.abs(point.x - x) < Math.abs(points[best].x - x) ? index : best, 0))
+  }
   const latestTariff = data.tariffs.filter((item) => item.meter_id === meter?.id && item.valid_from <= (last?.read_at.slice(0, 10) ?? new Date().toISOString().slice(0, 10))).at(-1)
   const cost = last && readings.length > 1 && latestTariff ? deltas.at(-1)! * Number(latestTariff.unit_rate) : null
 
@@ -382,8 +402,9 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
       <section className="card page-card utility-main">
         <div className="section-heading"><h2>{kind.icon} {kind.label}</h2><div className="meter-picker"><select aria-label="Vybrať merač" value={meter?.id ?? ''} onChange={(event) => setMeterId(event.target.value)} disabled={!data.meters.length}><option value="">{data.meters.length ? 'Vybrať merač' : 'Zatiaľ bez merača'}</option>{data.meters.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{meter && <button type="button" className="text-button danger-text" onClick={() => void deleteMeter()} disabled={busy}>Vymazať merač</button>}</div></div>
         <div className="utility-stat-grid"><article><small>Posledný odpočet</small><strong>{last ? `${Number(last.value).toLocaleString('sk-SK')} ${kind.unit}` : '—'}</strong><span>{last ? shortDate(last.read_at) : 'Zadaj prvú hodnotu'}</span></article><article><small>Posledné obdobie</small><strong>{deltas.length ? `${deltas.at(-1)!.toLocaleString('sk-SK')} ${kind.unit}` : '—'}</strong><span>{cost === null ? 'Pridaj tarifu na odhad nákladov' : `približne ${cost.toLocaleString('sk-SK', { style: 'currency', currency: 'EUR' })}`}</span></article></div>
-        <h3>Spotreba medzi odpočtami</h3>
-        {deltas.length > 1 ? <div className="utility-chart"><svg viewBox="0 0 620 190" role="img" aria-label={`Graf spotreby ${kind.label.toLowerCase()}`}><path d={path} fill="none" stroke="#71845d" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{deltas.map((value, index) => <circle key={`${index}-${value}`} cx={12 + index * 596 / Math.max(deltas.length - 1, 1)} cy={178 - (value - Math.min(...deltas)) / (Math.max(...deltas) - Math.min(...deltas) || 1) * 162} r="4" fill="#526647" />)}</svg><div className="chart-dates">{readings.slice(1).map((item) => <span key={item.id}>{shortDate(item.read_at)}</span>)}</div></div> : <p className="empty-note">Graf sa zobrazí po zadaní aspoň troch odpočtov.</p>}
+        <h3>Stav merača v čase</h3>
+        <div className="chart-range"><label>Od<input aria-label="Graf od dátumu" type="date" value={chartFrom} max={chartTo || undefined} onChange={(event) => setChartFrom(event.target.value)} /></label><label>Do<input aria-label="Graf do dátumu" type="date" value={chartTo} min={chartFrom || undefined} onChange={(event) => setChartTo(event.target.value)} /></label><button type="button" className="text-button" onClick={() => { setChartFrom(''); setChartTo('') }}>Celé obdobie</button></div>
+        {points.length ? <div className="utility-chart"><svg viewBox="0 0 620 190" role="img" aria-label={`Stav merača ${kind.label.toLowerCase()} podľa dátumu`} tabIndex={0} onPointerMove={selectNearestChartPoint} onPointerDown={selectNearestChartPoint} onKeyDown={(event) => { if (event.key === 'ArrowLeft') setChartIndex((value) => Math.max(0, value - 1)); if (event.key === 'ArrowRight') setChartIndex((value) => Math.min(points.length - 1, value + 1)) }}><path d={chartPath} fill="none" stroke="#71845d" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{selectedChartPoint && <line className="chart-focus-line" x1={selectedChartPoint.x} x2={selectedChartPoint.x} y1="12" y2="178" />}{points.map((point, index) => <circle key={point.reading.id} cx={point.x} cy={point.y} r={index === selectedChartIndex ? 7 : 4} fill={index === selectedChartIndex ? '#526647' : '#879579'} />)}</svg><div className="chart-readout" aria-live="polite">{selectedChartPoint && <><strong>{Number(selectedChartPoint.reading.value).toLocaleString('sk-SK')} {displayUnit(selectedChartPoint.reading.unit)}</strong><span>{shortDate(selectedChartPoint.reading.read_at)}</span></>}</div><label className="chart-scrubber">Posun po časovej osi<input aria-label="Posun po časovej osi" type="range" min="0" max={Math.max(points.length - 1, 0)} value={selectedChartIndex} onChange={(event) => setChartIndex(Number(event.target.value))} /></label><div className="chart-dates"><span>{shortDate(chartReadings[0].read_at)}</span>{chartReadings.length > 1 && <span>{shortDate(chartReadings.at(-1)!.read_at)}</span>}</div></div> : <p className="empty-note">{readings.length ? 'V zvolenom období nie sú odpočty.' : 'Graf sa zobrazí po zadaní odpočtov.'}</p>}
         <h3>História odpočtov</h3>
         {readings.slice().reverse().length ? <ul className="managed-list">{readings.slice().reverse().map((item) => <li className="managed-row" key={item.id}><div className="managed-date"><strong>{shortDate(item.read_at)}</strong><span>{item.entry_method === 'ocr' ? 'OCR · potvrdené' : 'Ručne'}</span></div><div className="managed-copy"><strong>{Number(item.value).toLocaleString('sk-SK')} {displayUnit(item.unit)}</strong></div><button type="button" className="text-button danger-text reading-delete" onClick={() => void deleteReading(item)} disabled={busy}>Vymazať</button></li>)}</ul> : <p className="empty-note">Zatiaľ nie sú uložené odpočty.</p>}
       </section>
