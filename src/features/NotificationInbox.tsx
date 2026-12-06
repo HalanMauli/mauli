@@ -18,12 +18,14 @@ function relativeDate(value: string) { return new Date(value).toLocaleString('sk
 export default function NotificationInbox({ open, onCountChange, onNavigate, children }: Props) {
   const cloud = useCloudSession()
   const readKey = cloud ? `mauli.notifications-read:${cloud.family.id}:${cloud.user.id}` : 'mauli.notifications-read:demo'
+  const dismissedKey = `${readKey}:dismissed`
   const [items, setItems] = useState<NotificationItem[]>([])
   const [read, setRead] = useState<string[]>(() => readIds(readKey))
+  const [dismissed, setDismissed] = useState<string[]>(() => readIds(dismissedKey))
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => { setRead(readIds(readKey)) }, [readKey])
+  useEffect(() => { setRead(readIds(readKey)); setDismissed(readIds(dismissedKey)) }, [readKey, dismissedKey])
 
   const refresh = useCallback(async () => {
     if (!cloud?.family.id) { setItems([]); onCountChange(0); return }
@@ -66,6 +68,7 @@ export default function NotificationInbox({ open, onCountChange, onNavigate, chi
   }, [refresh])
 
   const unreadCount = useMemo(() => items.filter((item) => !read.includes(item.id)).length, [items, read])
+  const visibleItems = useMemo(() => items.filter((item) => !dismissed.includes(item.id)), [items, dismissed])
   useEffect(() => { onCountChange(unreadCount) }, [unreadCount, onCountChange])
 
   const markRead = (id: string) => {
@@ -74,10 +77,18 @@ export default function NotificationInbox({ open, onCountChange, onNavigate, chi
       localStorage.setItem(readKey, JSON.stringify(next))
       return next
     })
+    setDismissed((current) => {
+      const next = current.includes(id) ? current : [...current, id].slice(-500)
+      localStorage.setItem(dismissedKey, JSON.stringify(next))
+      return next
+    })
   }
-  const markAllRead = () => {
-    const next = [...new Set([...read, ...items.map((item) => item.id)])].slice(-250)
-    localStorage.setItem(readKey, JSON.stringify(next)); setRead(next)
+  const clearNotifications = () => {
+    const ids = items.map((item) => item.id)
+    const nextRead = [...new Set([...read, ...ids])].slice(-500)
+    const nextDismissed = [...new Set([...dismissed, ...ids])].slice(-500)
+    localStorage.setItem(readKey, JSON.stringify(nextRead)); setRead(nextRead)
+    localStorage.setItem(dismissedKey, JSON.stringify(nextDismissed)); setDismissed(nextDismissed)
   }
 
   if (!open) return null
@@ -85,15 +96,15 @@ export default function NotificationInbox({ open, onCountChange, onNavigate, chi
     <div className="section-heading"><strong>Upozornenia</strong><button className="text-button" type="button" onClick={() => void refresh()}>Obnoviť</button></div>
     <p className="notification-summary">{unreadCount ? `${unreadCount} nových upozornení` : 'Všetko máš prečítané.'}</p>
     {error && <p className="auth-error" role="alert">{error}</p>}
-    {loading && !items.length ? <p className="empty-note">Načítavam…</p> : items.length ? <>
-      {unreadCount > 0 && <button className="text-button notification-mark-all" type="button" onClick={markAllRead}>Označiť všetko ako prečítané</button>}
-      <ul className="notification-list">{items.slice(0, 40).map((item) => <li key={item.id} className={read.includes(item.id) ? 'notification-list__item notification-list__item--read' : 'notification-list__item'}>
+    {(visibleItems.length > 0 || unreadCount > 0) && <div className="notification-actions"><span>{unreadCount ? `${unreadCount} neprečítaných` : 'Prečítané upozornenia sú skryté.'}</span><button className="text-button danger-text" type="button" onClick={clearNotifications}>Vymazať všetko</button></div>}
+    {loading && !items.length ? <p className="empty-note">Načítavam…</p> : visibleItems.length ? <>
+      <ul className="notification-list">{visibleItems.slice(0, 40).map((item) => <li key={item.id} className="notification-list__item">
         <button type="button" onClick={() => { markRead(item.id); onNavigate(item.route) }}>
           <span className={`notification-category notification-category--${item.category}`}>{item.category === 'board' ? 'Nástenka' : item.category === 'task' ? 'Úloha' : item.category === 'shopping' ? 'Nákup' : item.category === 'invitation' ? 'Pozvanie' : 'Kalendár'}</span>
           <strong>{item.title}</strong><small>{item.detail}</small>
         </button>
       </li>)}</ul>
-    </> : !error && <p className="empty-note">Zatiaľ nemáš žiadne nové odkazy, nesplnené úlohy, nákupy ani blížiace sa udalosti.</p>}
+    </> : !error && <p className="empty-note">Nemáš žiadne upozornenia na zobrazenie.</p>}
     {children}
     <PushNotificationSettings />
   </div>

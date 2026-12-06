@@ -2,17 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import { useCloudSession } from '../components/CloudGate'
 
 type EventItem = { id: string; title: string; startsAt: string }
-type Member = { id: string; displayName: string }
+type Member = { id: string; userId: string; displayName: string }
 type MemberGroup = { id: string; name: string; memberIds: string[] }
 type Post = { id: string; family_id?: string; title: string; body: string; created_by: string; created_at: string; updated_at?: string; image_file_id: string | null; visible_to_all: boolean; recipients: string[]; imageUrl?: string }
+type BoardComment = { id: string; post_id: string; author_member_id: string; body: string; created_at: string }
 type FileRow = { id: string; object_path: string; size_bytes: number; created_at: string }
 const bucket = 'family-private'
 const demoPostsKey = 'mauli.family-board.v1'
+const demoCommentsKey = 'mauli.family-board-comments.v1'
 const eventSelectionKey = 'mauli.dashboard-events.v1'
 
 function displayDate(value: string) { return new Date(value).toLocaleString('sk-SK', { dateStyle: 'medium', timeStyle: 'short' }) }
 function readLocalPosts(): Post[] {
   try { const data = localStorage.getItem(demoPostsKey); return data ? (JSON.parse(data) as Post[]).map((post) => ({ ...post, visible_to_all: post.visible_to_all ?? post.recipients.length === 0 })) : [] } catch { return [] }
+}
+function readLocalComments(): BoardComment[] {
+  try { return JSON.parse(localStorage.getItem(demoCommentsKey) ?? '[]') as BoardComment[] } catch { return [] }
 }
 function readSelectedEvents(userId: string) {
   try { const data = JSON.parse(localStorage.getItem(eventSelectionKey) ?? '{}') as Record<string, string[]>; return data[userId] ?? [] } catch { return [] }
@@ -91,7 +96,11 @@ function blobToDataUrl(blob: Blob) {
 export default function FamilyBoard() {
   const cloud = useCloudSession()
   const [posts, setPosts] = useState<Post[]>([])
+  const [comments, setComments] = useState<BoardComment[]>([])
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({})
   const [members, setMembers] = useState<Member[]>([])
+  const [currentMemberId, setCurrentMemberId] = useState('')
+  const [canComment, setCanComment] = useState(false)
   const [groups, setGroups] = useState<MemberGroup[]>([])
   const [selectedRecipients, setSelectedRecipients] = useState<string[]>([])
   const [visibleToAll, setVisibleToAll] = useState(false)
@@ -109,16 +118,18 @@ export default function FamilyBoard() {
     setLoading(true); setError('')
     if (!cloud) {
       const local = readLocalPosts()
-      const demoMembers = [{ id: 'demo-matej', displayName: 'Ukážkový člen 1' }, { id: 'demo-rodina', displayName: 'Ukážkový člen 2' }]
-      setPosts(local); setMembers(demoMembers); setGroups([{ id: 'demo-family', name: 'Celá domácnosť', memberIds: demoMembers.map((member) => member.id) }]); setFiles([]); setLoading(false); return
+      const demoMembers = [{ id: 'demo-matej', userId: 'demo-matej', displayName: 'Ukážkový člen 1' }, { id: 'demo-rodina', userId: 'demo-rodina', displayName: 'Ukážkový člen 2' }]
+      setPosts(local); setComments(readLocalComments().filter((comment) => local.some((post) => post.id === comment.post_id))); setMembers(demoMembers); setCurrentMemberId('demo-matej'); setCanComment(true); setGroups([{ id: 'demo-family', name: 'Celá domácnosť', memberIds: demoMembers.map((member) => member.id) }]); setFiles([]); setLoading(false); return
     }
-    const [{ data: rows, error: postsError }, { data: fileRows, error: filesError }, roster, groupRows] = await Promise.all([
+    const [{ data: rows, error: postsError }, { data: fileRows, error: filesError }, roster, groupRows, commentRows, commentAccess] = await Promise.all([
       cloud.client.from('family_board_posts').select('id,title,body,created_by,created_at,updated_at,image_file_id,visible_to_all,family_board_recipients(member_id)').eq('family_id', cloud.family.id).order('created_at', { ascending: false }),
       cloud.client.from('stored_files').select('id,object_path,size_bytes,created_at').eq('family_id', cloud.family.id).eq('module_key', 'dashboard').eq('purpose', 'family_board_thumbnail').order('created_at', { ascending: false }),
-      cloud.client.rpc('get_board_family_members', { p_family_id: cloud.family.id }),
+      cloud.client.rpc('get_board_family_identities', { p_family_id: cloud.family.id }),
       cloud.client.rpc('get_board_family_groups', { p_family_id: cloud.family.id }),
+      cloud.client.from('family_board_comments').select('id,post_id,author_member_id,body,created_at').eq('family_id', cloud.family.id).order('created_at'),
+      cloud.client.rpc('can_comment_on_family_board', { p_family_id: cloud.family.id }),
     ])
-    if (postsError || filesError || roster.error || groupRows.error) { setError('Nástenku sa nepodarilo načítať. Skontroluj migráciu a oprávnenia.'); setLoading(false); return }
+    if (postsError || filesError || roster.error || groupRows.error || commentRows.error || commentAccess.error) { setError('Nástenku sa nepodarilo načítať. Skontroluj migráciu a oprávnenia.'); setLoading(false); return }
     const fileMap = new Map((fileRows ?? []).map((file) => [file.id, file as FileRow]))
     const signed = await Promise.all((rows ?? []).map(async (row) => {
       const imageFile = row.image_file_id ? fileMap.get(row.image_file_id) : undefined
@@ -126,14 +137,18 @@ export default function FamilyBoard() {
       const { data } = await cloud.client.storage.from(bucket).createSignedUrl(imageFile.object_path, 3600)
       return { ...row, recipients: (row.family_board_recipients ?? []).map((item: { member_id: string }) => item.member_id), imageUrl: data?.signedUrl } as Post
     }))
-    setPosts(signed); setFiles((fileRows ?? []) as FileRow[])
-    setMembers((roster.data ?? []).map((member: { member_id: string; display_name: string }) => ({ id: member.member_id, displayName: member.display_name })))
+    const identities = (roster.data ?? []) as { member_id: string; user_id: string; display_name: string }[]
+    setPosts(signed); setComments((commentRows.data ?? []) as BoardComment[]); setFiles((fileRows ?? []) as FileRow[])
+    setMembers(identities.map((member) => ({ id: member.member_id, userId: member.user_id, displayName: member.display_name })))
+    setCurrentMemberId(identities.find((member) => member.user_id === cloud.user.id)?.member_id ?? '')
+    setCanComment(Boolean(commentAccess.data))
     setGroups((groupRows.data ?? []).map((group: { group_id: string; group_name: string; member_ids: string[] }) => ({ id: group.group_id, name: group.group_name, memberIds: group.member_ids })))
     setLoading(false)
   }, [cloud?.family.id, cloud?.user.id])
 
   useEffect(() => { void load() }, [load])
   const memberNames = useMemo(() => new Map(members.map((member) => [member.id, member.displayName])), [members])
+  const userNames = useMemo(() => new Map(members.map((member) => [member.userId, member.displayName])), [members])
 
   const uploadImage = async (file: File) => {
     if (!cloud) return null
@@ -144,6 +159,42 @@ export default function FamilyBoard() {
     const { data, error: insertError } = await cloud.client.from('stored_files').insert({ family_id: cloud.family.id, bucket_id: bucket, object_path: path, module_key: 'dashboard', purpose: 'family_board_thumbnail', mime_type: 'image/jpeg', size_bytes: blob.size }).select('id').single()
     if (insertError) { await cloud.client.storage.from(bucket).remove([path]); throw insertError }
     return { id: data.id as string, path, size: blob.size }
+  }
+
+  const addComment = async (postId: string) => {
+    const body = (commentDrafts[postId] ?? '').trim()
+    if (!body || body.length > 1200 || !canComment) return
+    if (cloud && !currentMemberId) { setError('Tvoj člen domácnosti sa nepodarilo overiť. Obnov nástenku.'); return }
+    setBusy(true); setError('')
+    try {
+      if (!cloud) {
+        const next: BoardComment = { id: crypto.randomUUID(), post_id: postId, author_member_id: currentMemberId, body, created_at: new Date().toISOString() }
+        const all = [...comments, next]
+        localStorage.setItem(demoCommentsKey, JSON.stringify(all)); setComments(all)
+      } else {
+        const { data, error: insertError } = await cloud.client.from('family_board_comments').insert({ family_id: cloud.family.id, post_id: postId, author_member_id: currentMemberId, body }).select('id,post_id,author_member_id,body,created_at').single()
+        if (insertError) throw insertError
+        setComments((current) => [...current, data as BoardComment])
+      }
+      setCommentDrafts((current) => ({ ...current, [postId]: '' }))
+    } catch (reason) { setError(reason instanceof Error ? `Komentár sa nepodarilo pridať: ${reason.message}` : 'Komentár sa nepodarilo pridať.') }
+    finally { setBusy(false) }
+  }
+
+  const deleteComment = async (comment: BoardComment) => {
+    if (!window.confirm('Odstrániť tento komentár?')) return
+    setBusy(true); setError('')
+    try {
+      if (cloud) {
+        const { error: deleteError } = await cloud.client.from('family_board_comments').delete().eq('id', comment.id).eq('family_id', cloud.family.id)
+        if (deleteError) throw deleteError
+      } else {
+        const next = comments.filter((item) => item.id !== comment.id)
+        localStorage.setItem(demoCommentsKey, JSON.stringify(next))
+      }
+      setComments((current) => current.filter((item) => item.id !== comment.id))
+    } catch (reason) { setError(reason instanceof Error ? `Komentár sa nepodarilo odstrániť: ${reason.message}` : 'Komentár sa nepodarilo odstrániť.') }
+    finally { setBusy(false) }
   }
 
   const clearDrawing = () => {
@@ -235,7 +286,7 @@ export default function FamilyBoard() {
     if (!window.confirm(`Naozaj odstrániť odkaz „${post.title}“ aj jeho obrázok?`)) return
     setBusy(true); setError('')
     try {
-      if (!cloud) { const all = posts.filter((item) => item.id !== post.id); localStorage.setItem(demoPostsKey, JSON.stringify(all)); setPosts(all) }
+      if (!cloud) { const all = posts.filter((item) => item.id !== post.id); const remainingComments = comments.filter((item) => item.post_id !== post.id); localStorage.setItem(demoPostsKey, JSON.stringify(all)); localStorage.setItem(demoCommentsKey, JSON.stringify(remainingComments)); setPosts(all); setComments(remainingComments) }
       else {
         const imageFile = files.find((file) => file.id === post.image_file_id)
         const { error: deleteError } = await cloud.client.from('family_board_posts').delete().eq('id', post.id).eq('family_id', cloud.family.id)
@@ -273,11 +324,31 @@ export default function FamilyBoard() {
     <div className="board-layout">
       <section className="card page-card"><div className="section-heading"><h2>Rodinné odkazy</h2><span className="demo-label">{cloud ? 'SÚKROMNÉ' : 'DEMO'}</span></div>
         {error && <p className="auth-error" role="alert">{error}</p>}
-        {loading ? <p className="empty-note">Načítavam nástenku…</p> : posts.length ? <ul className="board-list">{posts.map((post) => <li className="board-post" key={post.id}>
-          {post.imageUrl && <a className="board-post__image" href={post.imageUrl} target="_blank" rel="noreferrer"><img src={post.imageUrl} alt={`Miniatúra: ${post.title}`} /></a>}
-          <div className="board-post__content"><div className="board-post__meta"><strong>{memberNames.get(post.created_by) ?? 'Člen rodiny'}</strong><time>{displayDate(post.created_at)}{post.updated_at && post.updated_at !== post.created_at ? ' · upravené' : ''}</time></div><h3>{post.title}</h3><p>{post.body}</p><small>Pre: {post.visible_to_all ? 'celú domácnosť' : post.recipients.map((id) => memberNames.get(id) ?? 'Člen rodiny').join(', ')}</small></div>
-          <div className="board-post__actions"><button className="text-button" type="button" onClick={() => { setEditing(post); setSelectedRecipients(post.recipients); setVisibleToAll(post.visible_to_all) }}>Upraviť</button><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void deletePost(post)}>Vymazať</button></div>
-        </li>)}</ul> : <p className="empty-note">Zatiaľ tu nie je odkaz. Pridaj prvý pozdrav alebo poznámku.</p>}
+        {loading ? <p className="empty-note">Načítavam nástenku…</p> : posts.length ? <ul className="board-list">{posts.map((post) => {
+          const postComments = comments.filter((comment) => comment.post_id === post.id)
+          return <li className="board-post" key={post.id}>
+            <div className="board-post__content">
+              <div className="board-post__meta"><strong>{userNames.get(post.created_by) ?? 'Člen domácnosti'}</strong><time>{displayDate(post.created_at)}{post.updated_at && post.updated_at !== post.created_at ? ' · upravené' : ''}</time></div>
+              <h3>{post.title}</h3>
+              {post.imageUrl && <a className="board-post__image" href={post.imageUrl} target="_blank" rel="noreferrer"><img src={post.imageUrl} alt={`Miniatúra: ${post.title}`} /></a>}
+              <p>{post.body}</p>
+              <span className="board-post__audience">Pre: {post.visible_to_all ? 'celú domácnosť' : post.recipients.map((id) => memberNames.get(id) ?? 'Člen domácnosti').join(', ')}</span>
+              <section className="board-comments" aria-label={`Komentáre k odkazu ${post.title}`}>
+                <div className="board-comments__heading"><strong>Komentáre</strong><span>{postComments.length}</span></div>
+                {postComments.length ? <ul className="board-comment-list">{postComments.map((comment) => <li key={comment.id}>
+                  <div className="board-comment__meta"><strong>{memberNames.get(comment.author_member_id) ?? 'Bývalý člen domácnosti'}</strong><time>{displayDate(comment.created_at)}</time></div>
+                  <p>{comment.body}</p>
+                  {comment.author_member_id === currentMemberId && <button className="text-button danger-text" type="button" disabled={busy} onClick={() => void deleteComment(comment)}>Odstrániť komentár</button>}
+                </li>)}</ul> : <p className="board-comments__empty">Zatiaľ bez komentárov.</p>}
+                {canComment && <form className="board-comment-form" onSubmit={(event) => { event.preventDefault(); void addComment(post.id) }}>
+                  <label htmlFor={`comment-${post.id}`}>Pridať komentár<textarea id={`comment-${post.id}`} value={commentDrafts[post.id] ?? ''} onChange={(event) => setCommentDrafts((current) => ({ ...current, [post.id]: event.target.value }))} maxLength={1200} rows={2} placeholder="Napíš krátku odpoveď…" /></label>
+                  <button className="secondary-button" type="submit" disabled={busy || !(commentDrafts[post.id] ?? '').trim()}>Odoslať</button>
+                </form>}
+              </section>
+            </div>
+            <div className="board-post__actions"><button className="text-button" type="button" onClick={() => { setEditing(post); setSelectedRecipients(post.recipients); setVisibleToAll(post.visible_to_all) }}>Upraviť</button><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void deletePost(post)}>Vymazať</button></div>
+          </li>
+        })}</ul> : <p className="empty-note">Zatiaľ tu nie je odkaz. Pridaj prvý pozdrav alebo poznámku.</p>}
       </section>
       <form className="card form-card board-form" onSubmit={(event) => void submit(event)}>
         <h2>{editing ? 'Upraviť odkaz' : 'Nový odkaz'}</h2><p className="card-subtitle">Môžeš vybrať viacerých adresátov a pridať malú fotku.</p>
@@ -300,3 +371,4 @@ export default function FamilyBoard() {
     </div>
   </>
 }
+
