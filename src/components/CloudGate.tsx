@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 
@@ -92,6 +92,7 @@ export function CloudGate({ children }: { children: ReactNode }) {
   const [familyLoading, setFamilyLoading] = useState(false)
   const [familyError, setFamilyError] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const userIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!supabase) return
@@ -99,13 +100,21 @@ export function CloudGate({ children }: { children: ReactNode }) {
     void supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return
       if (error) setFamilyError('Nepodarilo sa overiť prihlásenie.')
+      userIdRef.current = data.session?.user.id ?? null
       setSession(data.session)
+      setFamilyLoading(Boolean(data.session))
       setLoading(false)
     })
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const nextUserId = nextSession?.user.id ?? null
+      const userChanged = nextUserId !== userIdRef.current
+      userIdRef.current = nextUserId
       setSession(nextSession)
-      setFamily(null)
-      setFamilyError('')
+      if (userChanged) {
+        setFamily(null)
+        setFamilyError('')
+        setFamilyLoading(Boolean(nextSession))
+      }
       setLoading(false)
     })
     return () => { active = false; subscription.unsubscribe() }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useCloudSession } from '../components/CloudGate'
 
 type Utility = 'water' | 'gas' | 'electricity'
@@ -6,6 +6,8 @@ type Meter = { id: string; name: string; utility_type: Utility; unit: string; st
 type Reading = { id: string; meter_id: string; value: number; unit: string; read_at: string; entry_method: string }
 type Tariff = { meter_id: string; valid_from: string; unit_rate: number }
 type DemoData = { meters: Meter[]; readings: Reading[]; tariffs: Tariff[] }
+type Region = { x: number; y: number; width: number; height: number }
+type NumericCandidate = { id: string; text: string; confidence: number; region: Region }
 const demoKey = 'mauli.consumption.v1'
 const kinds: { id: Utility; label: string; unit: string; icon: string }[] = [
   { id: 'electricity', label: 'Elektrina', unit: 'kWh', icon: 'ϟ' },
@@ -22,6 +24,28 @@ function chartPath(values: number[], width = 620, height = 190) {
   const min = Math.min(...values); const max = Math.max(...values); const span = max - min || 1
   return values.map((value, i) => `${i ? 'L' : 'M'} ${12 + i * (width - 24) / Math.max(values.length - 1, 1)} ${height - 12 - (value - min) / span * (height - 28)}`).join(' ')
 }
+async function createNumericOcrWorker(onProgress: (progress: number) => void) {
+  const [tesseract, workerAsset, coreAsset] = await Promise.all([
+    import('tesseract.js'),
+    import('tesseract.js/dist/worker.min.js?url'),
+    import('tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url'),
+  ])
+  const worker = await tesseract.createWorker('eng', 1, {
+    workerPath: workerAsset.default,
+    corePath: coreAsset.default,
+    langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0',
+    logger: (message) => { if (message.status === 'recognizing text') onProgress(message.progress) },
+  })
+  await worker.setParameters({ tessedit_char_whitelist: '0123456789.,', user_defined_dpi: '300' })
+  return { worker, PSM: tesseract.PSM }
+}
+function normalizedRegion(x0: number, y0: number, x1: number, y1: number, imageWidth: number, imageHeight: number, padding = 0.02): Region {
+  const left = Math.max(0, Math.min(x0, x1) / imageWidth - padding)
+  const top = Math.max(0, Math.min(y0, y1) / imageHeight - padding)
+  const right = Math.min(1, Math.max(x0, x1) / imageWidth + padding)
+  const bottom = Math.min(1, Math.max(y0, y1) / imageHeight + padding)
+  return { x: left, y: top, width: Math.max(0.01, right - left), height: Math.max(0.01, bottom - top) }
+}
 
 export default function ConsumptionPage({ utility }: { utility: Utility }) {
   const cloud = useCloudSession()
@@ -33,6 +57,11 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
   const [notice, setNotice] = useState('')
   const [meterId, setMeterId] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
+  const [photoUrl, setPhotoUrl] = useState('')
+  const [photoSize, setPhotoSize] = useState<{ width: number; height: number } | null>(null)
+  const [region, setRegion] = useState<Region | null>(null)
+  const [candidateWords, setCandidateWords] = useState<NumericCandidate[]>([])
+  const [dragAnchor, setDragAnchor] = useState<{ x: number; y: number } | null>(null)
   const [ocrText, setOcrText] = useState('')
 
   useEffect(() => {
@@ -64,10 +93,12 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
   const latestTariff = data.tariffs.filter((item) => item.meter_id === meter?.id && item.valid_from <= (last?.read_at.slice(0, 10) ?? new Date().toISOString().slice(0, 10))).at(-1)
   const cost = last && readings.length > 1 && latestTariff ? deltas.at(-1)! * Number(latestTariff.unit_rate) : null
 
+  useEffect(() => () => { if (photoUrl) URL.revokeObjectURL(photoUrl) }, [photoUrl])
+
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setBusy(true); setError(''); setNotice('')
     const form = event.currentTarget; const values = new FormData(form)
-    const name = String(values.get('meterName') ?? '').trim(); const value = Number(String(values.get('value') ?? '').replace(',', '.'))
+    const name = meter?.name ?? String(values.get('meterName') ?? '').trim(); const value = Number(String(values.get('value') ?? '').replace(',', '.'))
     const readAt = String(values.get('readAt') ?? '')
     if (!name || !Number.isFinite(value) || value < 0 || !readAt) { setBusy(false); setError('Skontroluj názov merača, dátum a číselnú hodnotu.'); return }
     if (last && value < Number(last.value)) { setBusy(false); setError('Nový odpočet je nižší než posledný. Zaznamenaj výmenu alebo pretočenie merača pred ďalším odpočtom.'); return }
@@ -106,7 +137,7 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
         reading.id = result.data.id
       }
       setData((current) => ({ ...current, meters: current.meters.some((item) => item.id === selectedMeter!.id) ? current.meters : [...current.meters, selectedMeter!], readings: [...current.readings, reading] }))
-      setMeterId(selectedMeter.id); setNotice('Odpočet je uložený a potvrdený.'); setPhoto(null); setOcrText(''); form.reset()
+      setMeterId(selectedMeter.id); setNotice('Odpočet je uložený a potvrdený.'); setPhoto(null); setPhotoUrl(''); setPhotoSize(null); setRegion(null); setCandidateWords([]); setOcrText(''); form.reset()
     } catch { setError('Odpočet sa nepodarilo uložiť. Skontroluj, či je Storage bucket a rodinné oprávnenia nastavené.') }
     finally { setBusy(false) }
   }
@@ -140,22 +171,99 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
   }
 
   const readPhoto = async (file: File | null) => {
-    setPhoto(file); setOcrText(''); if (!file) return
-    setOcrBusy(true); setError(''); setNotice('OCR spracúva fotografiu priamo v tomto prehliadači. Pri prvom použití stiahne jazykový model…')
+    setPhoto(file); setOcrText(''); setCandidateWords([]); setPhotoSize(null); setRegion(null); setError(''); setNotice('')
+    if (!file) { setPhotoUrl(''); return }
+    const nextUrl = URL.createObjectURL(file)
+    setPhotoUrl(nextUrl)
     try {
-      const [{ createWorker }, workerAsset, coreAsset] = await Promise.all([import('tesseract.js'), import('tesseract.js/dist/worker.min.js?url'), import('tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url')])
-      const worker = await createWorker('eng', 1, { workerPath: workerAsset.default, corePath: coreAsset.default, langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0', logger: (m) => { if (m.status === 'recognizing text') setNotice(`OCR číta číslice: ${Math.round(m.progress * 100)} %`) } })
-      await worker.setParameters({ tessedit_char_whitelist: '0123456789., ' })
-      const result = await worker.recognize(file)
-      await worker.terminate()
-      const raw = result.data.text.trim()
+      const image = new Image(); image.src = nextUrl
+      await image.decode()
+      setPhotoSize({ width: image.naturalWidth, height: image.naturalHeight })
+      setRegion({ x: 0, y: 0, width: 1, height: 1 })
+      setNotice('Fotka je pripravená. Označ výrez s číslicami alebo ich vyhľadaj automaticky.')
+    } catch { setError('Fotografiu sa nepodarilo otvoriť. Skús ju odfotiť znova vo formáte JPEG alebo PNG.') }
+  }
+
+  const findNumbers = async () => {
+    if (!photo || !photoSize) return
+    setOcrBusy(true); setError(''); setNotice('Hľadám v obrázku oblasti s číslicami…')
+    let worker: Awaited<ReturnType<typeof createNumericOcrWorker>>['worker'] | undefined
+    try {
+      const created = await createNumericOcrWorker((progress) => setNotice(`Hľadám číselné oblasti: ${Math.round(progress * 100)} %`))
+      worker = created.worker
+      await worker.setParameters({ tessedit_pageseg_mode: created.PSM.SPARSE_TEXT })
+      const result = await worker.recognize(photo, {}, { blocks: true })
+      const words = (result.data.blocks ?? [])
+        .flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines.flatMap((line) => line.words)))
+        .filter((word) => (word.text.match(/\d/g)?.length ?? 0) >= 2 && word.confidence >= 12)
+      const unique = words
+        .sort((a, b) => b.confidence - a.confidence)
+        .slice(0, 12)
+        .map((word, index) => ({
+          id: `${index}-${word.bbox.x0}-${word.bbox.y0}`,
+          text: word.text,
+          confidence: word.confidence,
+          region: normalizedRegion(word.bbox.x0, word.bbox.y0, word.bbox.x1, word.bbox.y1, photoSize.width, photoSize.height, 0.025),
+        }))
+      setCandidateWords(unique)
+      if (unique.length) {
+        setRegion(unique[0].region)
+        setNotice(`Našiel som ${unique.length} oblastí s číslicami. Vyber údaj merača a potom spusti čítanie výrezu.`)
+      } else setNotice('Automaticky som nenašiel jasné čísla. Potiahni prstom po čísliciach na fotke a označ ich ručne.')
+    } catch { setError('Vyhľadanie číslic zlyhalo. Označ oblasť ručne a skús OCR výrezu.') }
+    finally { await worker?.terminate(); setOcrBusy(false) }
+  }
+
+  const recognizeRegion = async () => {
+    if (!photoUrl || !photoSize || !region) return
+    setOcrBusy(true); setError(''); setNotice('Zväčšujem a spracúvam iba označenú oblasť…')
+    let worker: Awaited<ReturnType<typeof createNumericOcrWorker>>['worker'] | undefined
+    try {
+      const image = new Image(); image.src = photoUrl; await image.decode()
+      const sourceX = Math.round(region.x * image.naturalWidth)
+      const sourceY = Math.round(region.y * image.naturalHeight)
+      const sourceWidth = Math.max(1, Math.round(region.width * image.naturalWidth))
+      const sourceHeight = Math.max(1, Math.round(region.height * image.naturalHeight))
+      const scale = Math.min(4, Math.max(1, 1800 / Math.max(sourceWidth, sourceHeight)))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(sourceWidth * scale); canvas.height = Math.round(sourceHeight * scale)
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Canvas is not available')
+      context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height)
+      context.filter = 'grayscale(1) contrast(1.65)'
+      context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height)
+      const created = await createNumericOcrWorker((progress) => setNotice(`Čítam iba označené číslice: ${Math.round(progress * 100)} %`))
+      worker = created.worker
+      await worker.setParameters({ tessedit_pageseg_mode: created.PSM.SINGLE_LINE })
+      let raw = (await worker.recognize(canvas)).data.text.trim()
+      if (!/\d/.test(raw)) {
+        await worker.setParameters({ tessedit_pageseg_mode: created.PSM.SINGLE_BLOCK })
+        raw = (await worker.recognize(canvas)).data.text.trim()
+      }
+      raw = raw.replace(/[^\d.,\s]/g, '').trim()
       setOcrText(raw)
       const match = raw.match(/\d[\d\s]*[.,]?\s*\d*/)
       if (match) { const input = document.querySelector<HTMLInputElement>('input[name="value"]'); if (input) input.value = match[0].replace(/\s/g, '').replace(',', '.') }
-      setNotice(raw ? `OCR návrh: „${raw}“. Skontroluj číslo a potvrď uloženie.` : 'OCR nenašlo čitateľné číslo. Hodnotu môžeš zadať ručne.')
-    } catch { setError('OCR sa nepodarilo spustiť. Skontroluj internetové pripojenie kvôli stiahnutiu jazykového modelu a zadaj hodnotu ručne.') }
-    finally { setOcrBusy(false) }
+      setNotice(raw ? `Návrh z označeného výrezu: „${raw}“. Skontroluj číslo a potvrď odpočet.` : 'V označenom výreze sa číslo nepodarilo prečítať. Skús výrez zväčšiť alebo ho označ znova.')
+    } catch { setError('OCR výrezu zlyhalo. Skús označiť menšiu a ostrejšiu oblasť s číslicami.') }
+    finally { await worker?.terminate(); setOcrBusy(false) }
   }
+
+  const pointInPreview = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    return { x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)), y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)) }
+  }
+  const startRegionSelection = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!photoUrl || !photoSize) return
+    event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId)
+    const point = pointInPreview(event); setDragAnchor(point); setRegion({ x: point.x, y: point.y, width: 0.01, height: 0.01 })
+  }
+  const moveRegionSelection = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragAnchor || !photoSize) return
+    const point = pointInPreview(event)
+    setRegion(normalizedRegion(dragAnchor.x * photoSize.width, dragAnchor.y * photoSize.height, point.x * photoSize.width, point.y * photoSize.height, photoSize.width, photoSize.height, 0))
+  }
+  const finishRegionSelection = () => setDragAnchor(null)
 
   return <>
     <header className="page-title"><div><p className="date-label">MERAČE A ODPOČTY</p><h1>Spotreba {kind.label.toLocaleLowerCase('sk-SK')}</h1><p className="welcome-copy">Odpočty, priebeh spotreby a náklady podľa zadanej tarify.</p></div><span className="demo-label">{cloud ? 'SÚKROMNÉ ÚDAJE' : 'UKÁŽKOVÝ REŽIM'}</span></header>
@@ -171,7 +279,29 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
       </section>
       <div className="utility-aside">
         {!meter && <form className="card form-card" onSubmit={addMeter}><h2>Pridať merač</h2><p className="card-subtitle">Merač sa pripojí k domu v rodinnom priestore.</p><label>Názov<input name="name" placeholder={`Napríklad ${kind.label.toLowerCase()} · hlavný merač`} maxLength={120} required /></label><button className="primary-button" disabled={busy}>{busy ? 'Ukladám…' : 'Vytvoriť merač'}</button></form>}
-        <form className="card form-card" onSubmit={save}><h2>{meter ? 'Nový odpočet' : 'Prvý odpočet'}</h2>{meter && <p className="card-subtitle">{meter.name} · jednotka {kind.unit}</p>}{!meter && <label>Názov merača<input name="meterName" placeholder={`Napríklad ${kind.label.toLowerCase()} · hlavný merač`} maxLength={120} required /></label>}<label>Stav merača<input name="value" type="number" min="0" step="0.001" placeholder="0,000" required /></label><label>Dátum odpočtu<input name="readAt" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Odfoť merač alebo vyber fotografiu<input type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => void readPhoto(event.target.files?.[0] ?? null)} /></label>{ocrText && <p className="ocr-result"><strong>Rozpoznaný text:</strong> {ocrText}<br /><small>Rozpoznanie je iba návrh. Pred uložením skontroluj hodnotu.</small></p>}<button className="primary-button" disabled={busy || ocrBusy}>{busy ? 'Ukladám…' : ocrBusy ? 'Čítam fotografiu…' : 'Potvrdiť a uložiť odpočet'}</button></form>
+        <form className="card form-card" onSubmit={save}>
+          <h2>{meter ? 'Nový odpočet' : 'Prvý odpočet'}</h2>
+          {meter && <p className="card-subtitle">{meter.name} · jednotka {kind.unit}</p>}
+          {!meter && <label>Názov merača<input name="meterName" placeholder={`Napríklad ${kind.label.toLowerCase()} · hlavný merač`} maxLength={120} required /></label>}
+          <label>Stav merača<input name="value" type="number" min="0" step="0.001" placeholder="0,000" required /></label>
+          <label>Dátum odpočtu<input name="readAt" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
+          <label>Odfoť merač alebo vyber fotografiu<input type="file" accept="image/png,image/jpeg,image/webp" capture="environment" onChange={(event) => void readPhoto(event.target.files?.[0] ?? null)} /></label>
+          {photoUrl && photoSize && <div className="ocr-crop-tool">
+            <p className="card-subtitle">Potiahni prstom alebo myšou po čísliciach, ktoré chceš prečítať.</p>
+            <div className="ocr-preview" onPointerDown={startRegionSelection} onPointerMove={moveRegionSelection} onPointerUp={finishRegionSelection} onPointerCancel={finishRegionSelection}>
+              <img src={photoUrl} alt="Fotografia merača — potiahni po číselnom displeji" draggable={false} />
+              {region && <span className="ocr-selection" style={{ left: `${region.x * 100}%`, top: `${region.y * 100}%`, width: `${region.width * 100}%`, height: `${region.height * 100}%` }} />}
+            </div>
+            <div className="ocr-controls">
+              <button type="button" className="secondary-button" onClick={() => void findNumbers()} disabled={ocrBusy}>Nájsť číslice automaticky</button>
+              <button type="button" className="secondary-button" onClick={() => void recognizeRegion()} disabled={ocrBusy || !region}>Čítať označený výrez</button>
+              <button type="button" className="text-button" onClick={() => setRegion({ x: 0, y: 0, width: 1, height: 1 })}>Celá fotka</button>
+            </div>
+            {candidateWords.length > 0 && <div className="ocr-candidates"><strong>Nájdené číselné oblasti — vyber údaj merača:</strong>{candidateWords.map((candidate) => <button key={candidate.id} type="button" className={region === candidate.region ? 'ocr-candidate ocr-candidate--active' : 'ocr-candidate'} onClick={() => setRegion(candidate.region)}>{candidate.text}<small>{Math.round(candidate.confidence)} %</small></button>)}</div>}
+          </div>}
+          {ocrText && <p className="ocr-result"><strong>Rozpoznaný výrez:</strong> {ocrText}<br /><small>Rozpoznanie je návrh. Pred uložením skontroluj hodnotu merača.</small></p>}
+          <button className="primary-button" disabled={busy || ocrBusy}>{busy ? 'Ukladám…' : ocrBusy ? 'Spracúvam fotografiu…' : 'Potvrdiť a uložiť odpočet'}</button>
+        </form>
         {meter && <form className="card form-card" onSubmit={addTariff}><h2>Tarifa za jednotku</h2><label>Platí od<input name="validFrom" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Cena za {kind.unit}<input name="unitRate" type="number" min="0" step="0.0001" placeholder="0,00 €" required /></label><button className="secondary-button" disabled={busy}>Uložiť tarifu</button></form>}
       </div>
     </div>

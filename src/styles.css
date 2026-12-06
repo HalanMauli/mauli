@@ -381,6 +381,18 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .form-card input[type="file"] { padding: 8px; }
 .ocr-result { padding: 10px; border-radius: 8px; background: #f4f6ef; color: #58664d; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
 .ocr-result small { color: #74776d; }
+.ocr-crop-tool { display: grid; gap: 10px; }
+.ocr-crop-tool > .card-subtitle { margin: 0; line-height: 1.5; }
+.ocr-preview { position: relative; overflow: hidden; width: 100%; border: 1px solid #e4e6de; border-radius: 9px; background: #f0f1ec; cursor: crosshair; touch-action: none; user-select: none; }
+.ocr-preview img { display: block; width: 100%; height: auto; pointer-events: none; }
+.ocr-selection { position: absolute; min-width: 2px; min-height: 2px; border: 2px solid #ffca54; border-radius: 3px; background: #ffca5425; box-shadow: 0 0 0 9999px #1115; pointer-events: none; }
+.ocr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ocr-controls .secondary-button { min-height: 36px; font-size: 10px; }
+.ocr-candidates { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 10px; border-radius: 8px; background: #f7f8f4; }
+.ocr-candidates > strong { flex-basis: 100%; color: #606658; font-size: 10px; }
+.ocr-candidate { display: inline-flex; align-items: center; gap: 7px; padding: 7px 9px; border: 1px solid #dfe4d8; border-radius: 7px; background: white; color: #394b35; cursor: pointer; font-size: 11px; font-weight: 700; }
+.ocr-candidate small { color: var(--muted); font-size: 9px; }
+.ocr-candidate--active { border-color: #83966d; background: #edf1e8; }
 .secondary-button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; padding: 0 14px; border: 1px solid #dfe4d8; border-radius: 9px; background: #f9faf7; color: #4b5c42; cursor: pointer; font-size: 11px; font-weight: 700; text-decoration: none; }
 .secondary-button:hover { background: #edf1e8; }
 .floor-tabs { display: flex; gap: 8px; margin: 0 0 14px; }
@@ -458,6 +470,7 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
   .utility-layout, .task-columns { grid-template-columns: 1fr; }
   .more-grid { grid-template-columns: 1fr; }
   .page-card, .form-card, .floor-plan, .room-detail { padding: 17px; }
+  .ocr-controls { align-items: stretch; }
   .task-planner { padding: 16px; }
   .managed-date { min-width: 85px; font-size: 10px; }
   .welcome-row { align-items: center; margin-bottom: 21px; }
