@@ -166,7 +166,7 @@ export default function FamilyBoard() {
       context.beginPath()
       context.moveTo(x, y)
       context.lineWidth = strokeWidth
-      context.strokeStyle = '#24343e'
+      context.strokeStyle = '#000000'
       context.lineCap = 'round'
       context.lineJoin = 'round'
       context.lineTo(x + 0.1, y + 0.1)
@@ -189,7 +189,14 @@ export default function FamilyBoard() {
     let imageFile = image instanceof File && image.size ? image : null
     if (!imageFile && hasDrawing && drawingCanvas.current) {
       const canvas = drawingCanvas.current
-      const drawingBlob = canvas ? await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9)) : null
+      const exportCanvas = document.createElement('canvas')
+      exportCanvas.width = canvas.width
+      exportCanvas.height = canvas.height
+      const exportContext = exportCanvas.getContext('2d')
+      if (exportContext) exportContext.fillStyle = '#ffffff'
+      exportContext?.fillRect(0, 0, exportCanvas.width, exportCanvas.height)
+      exportContext?.drawImage(canvas, 0, 0)
+      const drawingBlob = exportContext ? await new Promise<Blob | null>((resolve) => exportCanvas.toBlob(resolve, 'image/jpeg', 0.9)) : null
       if (drawingBlob) imageFile = new File([drawingBlob], 'mauli-kresba.jpg', { type: 'image/jpeg' })
     }
     if (!title || !body) return
