@@ -3,9 +3,10 @@ import { useCloudSession } from './components/CloudGate'
 import ConsumptionPage from './features/ConsumptionPage'
 import PrivateMapPage from './features/MapPage'
 import TaskPlanner from './features/TaskPlanner'
+import FamilyManagementPage from './features/FamilyManagementPage'
 
 type IconName = 'home' | 'map' | 'calendar' | 'bag' | 'more' | 'bell' | 'check' | 'arrow'
-type Route = 'home' | 'map' | 'calendar' | 'shopping' | 'more' | 'water' | 'gas' | 'electricity' | 'savings' | 'finance'
+type Route = 'home' | 'map' | 'calendar' | 'shopping' | 'more' | 'family' | 'water' | 'gas' | 'electricity' | 'savings' | 'finance'
 type MenuName = 'family' | 'profile-sidebar' | 'profile-top' | 'notifications' | null
 
 function Icon({ name }: { name: IconName }) {
@@ -72,7 +73,7 @@ const initialDemoState: DemoState = {
 
 const routeNames: Record<Route, string> = {
   home: 'Domov', map: 'Mapa', calendar: 'Kalendár', shopping: 'Nákupy', more: 'Viac',
-  water: 'Spotreba vody', gas: 'Spotreba plynu', electricity: 'Spotreba elektriny', savings: 'Sporenie', finance: 'Financie',
+  family: 'Členovia a roly', water: 'Spotreba vody', gas: 'Spotreba plynu', electricity: 'Spotreba elektriny', savings: 'Sporenie', finance: 'Financie',
 }
 
 function routeFromHash(hash: string): Route {
@@ -101,7 +102,7 @@ function Navigation({ active, mobile, onNavigate }: { active: Route; mobile?: bo
   return (
     <nav className={mobile ? 'mobile-nav' : 'side-nav'} aria-label="Hlavná navigácia">
       {navigation.map((item) => {
-        const selected = active === item.route || (['water', 'gas', 'electricity', 'savings', 'finance'].includes(active) && item.route === 'more')
+        const selected = active === item.route || (['water', 'gas', 'electricity', 'savings', 'finance', 'family'].includes(active) && item.route === 'more')
         return (
           <button className={`nav-item${selected ? ' nav-item--active' : ''}`} key={item.route} type="button"
             aria-current={selected ? 'page' : undefined} onClick={() => onNavigate(item.route)}>
@@ -292,6 +293,7 @@ function MorePage({ onNavigate }: { onNavigate: (route: Route) => void }) {
     { route: 'electricity', icon: 'ϟ', title: 'Spotreba elektriny', description: 'Odpočty, graf a tarifa elektromeru.' },
     { route: 'savings', icon: '✳', title: 'Rodinné sporenie', description: 'Cieľ rodinného výletu a jeho priebeh.' },
     { route: 'finance', icon: '€', title: 'Financie', description: 'Ukážkový prehľad bez skutočných údajov.' },
+    { route: 'family', icon: '⌂', title: 'Členovia a roly', description: 'Pozývaj členov domácnosti a spravuj ich oprávnenia.' },
   ]
   return <>
     <PageTitle eyebrow="RODINNÝ PRIESTOR" title="Viac pre domácnosť" copy="Vyber si ukážkový modul. Údaje slúžia len na vyskúšanie rozhrania." />
@@ -478,7 +480,7 @@ export default function App() {
     }
     setDemoState((current) => ({ ...current, events: current.events.filter((event) => event.id !== id) }))
   }
-  const currentNav = ['water', 'gas', 'electricity', 'savings', 'finance'].includes(route) ? 'more' : route
+  const currentNav = ['water', 'gas', 'electricity', 'savings', 'finance', 'family'].includes(route) ? 'more' : route
 
   if (cloud && !cloudLoaded) return <div className="auth-screen"><p className="auth-copy">Načítavam zdieľané údaje…</p></div>
 
@@ -529,6 +531,7 @@ export default function App() {
           {route === 'calendar' && <><CalendarPage events={demoState.events} onAdd={addEvent} onRemove={removeEvent} shared={Boolean(cloud)} /><TaskPlanner /></>}
           {route === 'shopping' && <ShoppingPage state={demoState} onToggle={toggleShoppingItem} onAdd={addShoppingItem} onRemove={removeShoppingItem} shared={Boolean(cloud)} />}
           {route === 'more' && <MorePage onNavigate={navigate} />}
+          {route === 'family' && <FamilyManagementPage />}
           {['water', 'gas', 'electricity'].includes(route) && <ConsumptionPage utility={route as 'water' | 'gas' | 'electricity'} />}
           {['savings', 'finance'].includes(route) && <DetailPage route={route} onNavigate={navigate} />}
           <footer className="page-footer">Mauli <span>·</span> {cloud ? 'Kalendár, nákupy, merače, pôdorysy a pravidelné úlohy používajú Supabase.' : 'Ukážkový režim · záznamy zostávajú v tomto prehliadači.'}</footer>

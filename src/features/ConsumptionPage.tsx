@@ -36,8 +36,37 @@ async function createNumericOcrWorker(onProgress: (progress: number) => void) {
     langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0',
     logger: (message) => { if (message.status === 'recognizing text') onProgress(message.progress) },
   })
-  await worker.setParameters({ tessedit_char_whitelist: '0123456789.,', user_defined_dpi: '300' })
+  await worker.setParameters({ tessedit_char_whitelist: '0123456789.,', classify_bln_numeric_mode: '1', user_defined_dpi: '300', preserve_interword_spaces: '1' })
   return { worker, PSM: tesseract.PSM }
+}
+function prepareOcrVariants(source: CanvasImageSource, width: number, height: number) {
+  const scale = Math.min(1, 2200 / Math.max(width, height))
+  const w = Math.max(1, Math.round(width * scale)); const h = Math.max(1, Math.round(height * scale))
+  const base = document.createElement('canvas'); base.width = w; base.height = h
+  const ctx = base.getContext('2d', { willReadFrequently: true })
+  if (!ctx) throw new Error('Canvas is not available')
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(source, 0, 0, w, h)
+  const pixels = ctx.getImageData(0, 0, w, h)
+  const gray = new Uint8Array(w * h); const histogram = new Uint32Array(256)
+  for (let i = 0, p = 0; i < pixels.data.length; i += 4, p++) {
+    const value = Math.round(pixels.data[i] * .299 + pixels.data[i + 1] * .587 + pixels.data[i + 2] * .114)
+    gray[p] = value; histogram[value]++
+  }
+  let total = 0; for (let i = 0; i < 256; i++) total += i * histogram[i]
+  let sum = 0, background = 0, threshold = 127, best = -1
+  for (let t = 0; t < 256; t++) { background += histogram[t]; if (!background) continue; const foreground = w * h - background; if (!foreground) break; sum += t * histogram[t]; const diff = sum / background - (total - sum) / foreground; const score = background * foreground * diff * diff; if (score > best) { best = score; threshold = t } }
+  const make = (mode: 'contrast' | 'threshold' | 'inverse') => {
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h
+    const out = canvas.getContext('2d'); if (!out) throw new Error('Canvas is not available')
+    const data = out.createImageData(w, h)
+    for (let p = 0; p < gray.length; p++) {
+      const v = gray[p]
+      const value = mode === 'contrast' ? Math.max(0, Math.min(255, (v - 128) * 1.8 + 128)) : mode === 'threshold' ? (v < threshold ? 0 : 255) : (v < threshold ? 255 : 0)
+      const i = p * 4; data.data[i] = value; data.data[i + 1] = value; data.data[i + 2] = value; data.data[i + 3] = 255
+    }
+    out.putImageData(data, 0, 0); return canvas
+  }
+  return { variants: [make('contrast'), make('threshold'), make('inverse')], scale }
 }
 function normalizedRegion(x0: number, y0: number, x1: number, y1: number, imageWidth: number, imageHeight: number, padding = 0.02): Region {
   const left = Math.max(0, Math.min(x0, x1) / imageWidth - padding)
@@ -191,19 +220,24 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
     try {
       const created = await createNumericOcrWorker((progress) => setNotice(`Hľadám číselné oblasti: ${Math.round(progress * 100)} %`))
       worker = created.worker
-      await worker.setParameters({ tessedit_pageseg_mode: created.PSM.SPARSE_TEXT })
-      const result = await worker.recognize(photo, {}, { blocks: true })
-      const words = (result.data.blocks ?? [])
-        .flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines.flatMap((line) => line.words)))
-        .filter((word) => (word.text.match(/\d/g)?.length ?? 0) >= 2 && word.confidence >= 12)
+      const image = new Image(); image.src = photoUrl; await image.decode()
+      const { variants, scale } = prepareOcrVariants(image, photoSize.width, photoSize.height)
+      const words: { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } }[] = []
+      for (const [index, variant] of variants.entries()) {
+        setNotice(`Hľadám číselné oblasti: spracovanie ${index + 1}/${variants.length}`)
+        await worker.setParameters({ tessedit_pageseg_mode: created.PSM.SPARSE_TEXT })
+        const result = await worker.recognize(variant, {}, { blocks: true })
+        words.push(...(result.data.blocks ?? []).flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines.flatMap((line) => line.words))).filter((word) => (word.text.match(/\d/g)?.length ?? 0) >= 2 && word.confidence >= 8))
+      }
       const unique = words
         .sort((a, b) => b.confidence - a.confidence)
-        .slice(0, 12)
+        .filter((word, index, list) => list.findIndex((other) => Math.abs(other.bbox.x0 - word.bbox.x0) < 14 / scale && Math.abs(other.bbox.y0 - word.bbox.y0) < 14 / scale) === index)
+        .slice(0, 16)
         .map((word, index) => ({
           id: `${index}-${word.bbox.x0}-${word.bbox.y0}`,
-          text: word.text,
+          text: word.text.replace(/[^\d.,]/g, ''),
           confidence: word.confidence,
-          region: normalizedRegion(word.bbox.x0, word.bbox.y0, word.bbox.x1, word.bbox.y1, photoSize.width, photoSize.height, 0.025),
+          region: normalizedRegion(word.bbox.x0 / scale, word.bbox.y0 / scale, word.bbox.x1 / scale, word.bbox.y1 / scale, photoSize.width, photoSize.height, 0.035),
         }))
       setCandidateWords(unique)
       if (unique.length) {
@@ -230,17 +264,21 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
       const context = canvas.getContext('2d')
       if (!context) throw new Error('Canvas is not available')
       context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height)
-      context.filter = 'grayscale(1) contrast(1.65)'
       context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height)
+      const { variants } = prepareOcrVariants(canvas, canvas.width, canvas.height)
       const created = await createNumericOcrWorker((progress) => setNotice(`Čítam iba označené číslice: ${Math.round(progress * 100)} %`))
       worker = created.worker
-      await worker.setParameters({ tessedit_pageseg_mode: created.PSM.SINGLE_LINE })
-      let raw = (await worker.recognize(canvas)).data.text.trim()
-      if (!/\d/.test(raw)) {
-        await worker.setParameters({ tessedit_pageseg_mode: created.PSM.SINGLE_BLOCK })
-        raw = (await worker.recognize(canvas)).data.text.trim()
+      const results: { text: string; confidence: number }[] = []
+      for (const [index, variant] of variants.entries()) {
+        for (const mode of [created.PSM.SINGLE_LINE, created.PSM.SINGLE_WORD, created.PSM.SINGLE_BLOCK]) {
+          setNotice(`Čítam číslice · obrázok ${index + 1}/${variants.length}`)
+          await worker.setParameters({ tessedit_pageseg_mode: mode })
+          const result = await worker.recognize(variant)
+          results.push({ text: result.data.text.trim(), confidence: result.data.confidence })
+        }
       }
-      raw = raw.replace(/[^\d.,\s]/g, '').trim()
+      const clean = (value: string) => value.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/[^\d.,\s]/g, '').replace(/\s+/g, ' ').trim()
+      const raw = results.map((item) => ({ ...item, text: clean(item.text) })).filter((item) => (item.text.match(/\d/g)?.length ?? 0) >= 2).sort((a, b) => b.confidence + Math.min(b.text.length, 12) * 2 - (a.confidence + Math.min(a.text.length, 12) * 2))[0]?.text ?? ''
       setOcrText(raw)
       const match = raw.match(/\d[\d\s]*[.,]?\s*\d*/)
       if (match) { const input = document.querySelector<HTMLInputElement>('input[name="value"]'); if (input) input.value = match[0].replace(/\s/g, '').replace(',', '.') }

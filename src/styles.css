@@ -398,6 +398,32 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .floor-tabs { display: flex; gap: 8px; margin: 0 0 14px; }
 .floor-tab { padding: 9px 15px; border: 1px solid #e1e4da; border-radius: 9px; background: white; color: #717669; cursor: pointer; font-size: 11px; }
 .floor-tab--active { border-color: #cfd8c5; background: #edf1e8; color: var(--green-dark); font-weight: 700; }
+.area-manager { margin-bottom: 14px; }
+.area-create-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, .7fr) auto; align-items: end; gap: 12px; }
+.area-create-form label, .role-editor form > label, .invite-link label { display: grid; gap: 7px; color: #5d6256; font-size: 11px; font-weight: 600; }
+.area-create-form input, .area-create-form select, .role-editor form > label input, .family-member-row select, .invite-link input { min-height: 40px; padding: 0 11px; border: 1px solid #e1e4da; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 12px; }
+.family-admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.family-member-row { display: flex; min-height: 70px; align-items: center; gap: 12px; border-top: 1px solid #f0f1ec; }
+.member-info { display: grid; min-width: 0; flex: 1; gap: 4px; }
+.member-info strong { overflow-wrap: anywhere; color: #37402f; font-size: 11px; }
+.member-info small, .role-list small { color: var(--muted); font-size: 10px; }
+.family-member-row select { max-width: 145px; }
+.danger-text { color: #a45f57; }
+.plan-delete-button { margin-top: 9px; }
+.role-badge { padding: 5px 8px; border-radius: 20px; background: #eef2e9; color: #64734f; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.invite-link { display: grid; gap: 8px; margin-top: 17px; }
+.invite-link small { color: #8a6c45; font-size: 10px; line-height: 1.5; }
+.role-editor { grid-column: span 2; }
+.role-editor form { display: grid; gap: 13px; }
+.permission-table { overflow-x: auto; border: 1px solid #e9ebe5; border-radius: 9px; }
+.permission-row { display: grid; grid-template-columns: minmax(140px, 1fr) repeat(4, minmax(58px, .25fr)); min-height: 34px; align-items: center; gap: 7px; padding: 4px 10px; border-top: 1px solid #f0f1ec; color: #5e6558; font-size: 10px; }
+.permission-row--head { border-top: 0; background: #f7f8f4; font-weight: 700; }
+.permission-row label { display: grid; place-items: center; }
+.permission-row input { accent-color: #71845d; }
+.role-list { display: grid; gap: 10px; margin: 14px 0 0; padding: 0; list-style: none; }
+.role-list li { display: flex; align-items: center; gap: 9px; padding: 10px 0; border-top: 1px solid #f0f1ec; }
+.role-list li > strong { color: #37402f; font-size: 11px; }
+.role-list li > small { margin-left: auto; white-space: nowrap; }
 .plan-empty { display: grid; min-height: 330px; place-content: center; justify-items: center; gap: 12px; padding: 25px; border: 1px dashed #dfe4d8; border-radius: 12px; background: #fafbf8; text-align: center; }
 .plan-empty > span { color: #80916e; font-size: 42px; }
 .plan-empty strong { font-size: 13px; }
@@ -467,6 +493,10 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
   .page-title { align-items: flex-start; margin-bottom: 20px; }
   .page-title h1 { font-size: 28px; }
   .content-columns, .map-layout, .detail-grid { grid-template-columns: 1fr; }
+  .family-admin-grid { grid-template-columns: 1fr; }
+  .role-editor { grid-column: auto; }
+  .area-create-form { grid-template-columns: 1fr; }
+  .family-member-row { flex-wrap: wrap; }
   .utility-layout, .task-columns { grid-template-columns: 1fr; }
   .more-grid { grid-template-columns: 1fr; }
   .page-card, .form-card, .floor-plan, .room-detail { padding: 17px; }
