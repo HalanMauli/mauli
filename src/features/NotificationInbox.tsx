@@ -21,11 +21,11 @@ export default function NotificationInbox({ open, onCountChange, onNavigate, chi
   const dismissedKey = `${readKey}:dismissed`
   const [items, setItems] = useState<NotificationItem[]>([])
   const [read, setRead] = useState<string[]>(() => readIds(readKey))
-  const [dismissed, setDismissed] = useState<string[]>(() => readIds(dismissedKey))
+  const [dismissed, setDismissed] = useState<string[]>(() => [...new Set([...readIds(dismissedKey), ...readIds(readKey)])])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => { setRead(readIds(readKey)); setDismissed(readIds(dismissedKey)) }, [readKey, dismissedKey])
+  useEffect(() => { setRead(readIds(readKey)); setDismissed([...new Set([...readIds(dismissedKey), ...readIds(readKey)])].slice(-500)) }, [readKey, dismissedKey])
 
   const refresh = useCallback(async () => {
     if (!cloud?.family.id) { setItems([]); onCountChange(0); return }
