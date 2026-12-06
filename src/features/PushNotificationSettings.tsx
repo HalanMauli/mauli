@@ -22,6 +22,20 @@ function base64UrlBytes(value: string) {
   for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index)
   return bytes
 }
+function subscriptionUsesKey(subscription: PushSubscription, key: string) {
+  const applicationKey = subscription.options.applicationServerKey
+  if (!applicationKey) return false
+  const bytes = new Uint8Array(applicationKey)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '') === key.replace(/=+$/g, '')
+}
+function friendlyPushError(error: unknown) {
+  const detail = error instanceof Error ? error.message : ''
+  if (/registration failed|push service|aborterror/i.test(detail)) return 'Chrome nedokázal vytvoriť registráciu cez službu Google Push. Skontroluj pripojenie, povoľ upozornenia pre Chrome aj pre Mauli, vypni dočasne VPN alebo úsporu dát a skús to znova.'
+  if (/user gesture|activation/i.test(detail)) return 'Zapnutie musíš spustiť ťuknutím na tlačidlo v aplikácii Mauli.'
+  return detail || 'Upozornenia sa nepodarilo zapnúť.'
+}
 function deviceName() {
   const agent = navigator.userAgent
   if (/iPhone/i.test(agent)) return 'iPhone'
@@ -39,6 +53,9 @@ export default function PushNotificationSettings() {
   const [preferences, setPreferences] = useState<Record<Category, boolean>>({ board: true, task: true, event: true, shopping: true, invitation: true })
   const [permission, setPermission] = useState<NotificationPermission>(() => 'Notification' in window ? Notification.permission : 'default')
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null)
+  const [pushPublicKey, setPushPublicKey] = useState('')
+  const [pushRegistration, setPushRegistration] = useState<ServiceWorkerRegistration | null>(null)
+  const [preparingPush, setPreparingPush] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -59,6 +76,26 @@ export default function PushNotificationSettings() {
   }, [cloud?.user.id, cloud?.family.id])
 
   useEffect(() => { void refresh() }, [refresh])
+  useEffect(() => {
+    if (!cloud) return
+    let active = true
+    setPreparingPush(true)
+    void Promise.all([
+      cloud.client.functions.invoke('push-api', { body: { action: 'public-key' } }),
+      navigator.serviceWorker.ready,
+    ]).then(([keyResult, registration]) => {
+      if (!active) return
+      if (keyResult.error || !keyResult.data?.publicKey) {
+        setError('Registráciu upozornení sa nepodarilo pripraviť. Obnov stránku a skús to znova.')
+        return
+      }
+      setPushPublicKey(keyResult.data.publicKey as string)
+      setPushRegistration(registration)
+    }).catch(() => {
+      if (active) setError('Mauli sa nepodarilo pripraviť službu upozornení. Skontroluj pripojenie a obnov stránku.')
+    }).finally(() => { if (active) setPreparingPush(false) })
+    return () => { active = false }
+  }, [cloud?.user.id])
   useEffect(() => {
     const capture = (event: Event) => { event.preventDefault(); setInstallPrompt(event as InstallPrompt) }
     const installed = () => setInstallPrompt(null)
@@ -84,18 +121,35 @@ export default function PushNotificationSettings() {
       const nextPermission = await Notification.requestPermission()
       setPermission(nextPermission)
       if (nextPermission !== 'granted') throw new Error(nextPermission === 'denied' ? 'Povolenie je v prehliadači zablokované. Zapni ho v nastaveniach stránky.' : 'Povolenie upozornení nebolo udelené.')
-      const { data: keyData, error: keyError } = await cloud.client.functions.invoke('push-api', { body: { action: 'public-key' } })
-      if (keyError || !keyData?.publicKey) throw keyError ?? new Error('Supabase nevrátil verejný kľúč pre upozornenia.')
-      const registration = await navigator.serviceWorker.ready
-      const existing = await registration.pushManager.getSubscription()
-      const subscription = existing ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlBytes(keyData.publicKey) })
+      if (!pushPublicKey || !pushRegistration) throw new Error('Registrácia ešte nie je pripravená. Obnov Mauli a skús to znova.')
+      let existing = await pushRegistration.pushManager.getSubscription()
+      if (existing && !subscriptionUsesKey(existing, pushPublicKey)) {
+        const oldEndpoint = existing.endpoint
+        await existing.unsubscribe().catch(() => false)
+        await cloud.client.from('push_subscriptions').delete().eq('user_id', cloud.user.id).eq('endpoint', oldEndpoint)
+        existing = null
+      }
+      let subscription: PushSubscription
+      try {
+        subscription = existing ?? await pushRegistration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlBytes(pushPublicKey) })
+      } catch (subscribeError) {
+        if (existing) {
+          const oldEndpoint = existing.endpoint
+          await existing.unsubscribe().catch(() => false)
+          await cloud.client.from('push_subscriptions').delete().eq('user_id', cloud.user.id).eq('endpoint', oldEndpoint)
+          existing = null
+        }
+        try {
+          subscription = await pushRegistration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlBytes(pushPublicKey) })
+        } catch (retryError) { throw new Error(friendlyPushError(retryError ?? subscribeError)) }
+      }
       const json = subscription.toJSON()
       if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) throw new Error('Prehliadač neposkytol platné údaje push zariadenia.')
       const { error: saveError } = await cloud.client.from('push_subscriptions').upsert({ user_id: cloud.user.id, endpoint: json.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth, device_label: deviceName(), last_used_at: new Date().toISOString() }, { onConflict: 'endpoint' })
       if (saveError) throw saveError
       setMessage('Toto zariadenie je pridané. Môžeš si poslať skúšobné upozornenie.')
       await refresh()
-    } catch (caught) { setError(caught instanceof Error ? caught.message : 'Upozornenia sa nepodarilo zapnúť.') }
+    } catch (caught) { setError(friendlyPushError(caught)) }
     finally { setBusy(false) }
   }
 
@@ -140,7 +194,7 @@ export default function PushNotificationSettings() {
       <h3>Push upozornenia</h3>
       {!cloud ? <p>Push nastavenia sú dostupné po prihlásení do rodiny.</p> : !supported ? <p>Tento prehliadač nepodporuje Web Push. Použi aktuálny Chrome na Androide alebo nainštalovanú aplikáciu Safari na iPhone/iPade.</p> : <>
         <p>Upozornenia neobsahujú mená, obsah odkazov, financie ani odpočty. Zobrazí sa len všeobecná správa.</p>
-        {permission !== 'granted' && <button className="primary-button" type="button" disabled={busy} onClick={() => void enable()}>{busy ? 'Zapínam…' : 'Zapnúť upozornenia na tomto zariadení'}</button>}
+        {permission !== 'granted' && <button className="primary-button" type="button" disabled={busy || preparingPush || !pushPublicKey || !pushRegistration} onClick={() => void enable()}>{busy ? 'Zapínam…' : preparingPush ? 'Pripravujem upozornenia…' : 'Zapnúť upozornenia na tomto zariadení'}</button>}
         {devices.length > 0 && <ul className="push-device-list">{devices.map((device) => <li key={device.id}><span><strong>{device.device_label}</strong><small>Pridané {new Date(device.created_at).toLocaleDateString('sk-SK')}</small></span><div><button className="secondary-button" type="button" disabled={busy} onClick={() => void test(device)}>Skúška</button><button className="text-button" type="button" disabled={busy} onClick={() => void remove(device)}>Odobrať</button></div></li>)}</ul>}
         <h3>Čo dostávať</h3>
         <div className="push-category-list">{categories.map((category) => <label key={category.id}><span>{category.label}</span><input type="checkbox" checked={preferences[category.id]} onChange={() => void toggle(category.id)} /></label>)}</div>
