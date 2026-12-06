@@ -7,6 +7,7 @@ import FamilyManagementPage from './features/FamilyManagementPage'
 import FamilyBoard, { DashboardCountdown } from './features/FamilyBoard'
 import FamilyApprovalInbox from './features/FamilyApprovalInbox'
 import NotificationInbox from './features/NotificationInbox'
+import FamilyEventInvitations from './features/FamilyEventInvitations'
 import SystemAdminPage from './features/SystemAdminPage'
 import FinancePage, { ExpenseDashboardCard } from './features/FinancePage'
 import SharedShoppingPage from './features/SharedShoppingPage'
@@ -217,8 +218,8 @@ function HomePage({ state, onTaskToggle, onShoppingToggle, onNavigate, shared }:
   )
 }
 
-function CalendarPage({ events, onAdd, onRemove, shared }: {
-  events: DemoEvent[]; onAdd: (event: DemoEvent) => void; onRemove: (id: string) => void; shared: boolean
+function CalendarPage({ events, onAdd, onRemove, shared, onEventsChanged }: {
+  events: DemoEvent[]; onAdd: (event: DemoEvent) => void; onRemove: (id: string) => void; shared: boolean; onEventsChanged: () => void
 }) {
   const [visibleMonth, setVisibleMonth] = useState(() => { const date = new Date(); return new Date(date.getFullYear(), date.getMonth(), 1) })
   const [selectedDate, setSelectedDate] = useState(() => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` })
@@ -247,6 +248,7 @@ function CalendarPage({ events, onAdd, onRemove, shared }: {
   const selectedEvents = sortedEvents.filter((event) => event.date === selectedDate)
   return <>
     <PageTitle eyebrow="SPOLOČNÝ PLÁN" title="Kalendár a úlohy" copy={shared ? 'Udalosti sa ukladajú do spoločného rodinného priestoru.' : 'Spravuj ukážkové rodinné udalosti. Zmeny sa ukladajú iba v tomto prehliadači.'} />
+    <FamilyEventInvitations onEventsChanged={onEventsChanged} />
     <section className="card month-calendar" aria-label="Mesačný kalendár">
       <div className="month-calendar__toolbar"><div><h2>{visibleMonth.toLocaleDateString('sk-SK', { month: 'long', year: 'numeric' })}</h2><span className="demo-label">{shared ? 'ZDIEĽANÉ' : 'DEMO'}</span></div><div className="month-calendar__controls"><button className="secondary-button" type="button" onClick={() => { setVisibleMonth(new Date()); setSelectedDate(todayKey) }}>Dnes</button><button className="icon-button" type="button" aria-label="Predchádzajúci mesiac" onClick={() => setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() - 1, 1))}>‹</button><button className="icon-button" type="button" aria-label="Nasledujúci mesiac" onClick={() => setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 1))}>›</button></div></div>
       <div className="month-calendar__weekdays" aria-hidden="true">{['Po', 'Ut', 'St', 'Št', 'Pi', 'So', 'Ne'].map((day) => <span key={day}>{day}</span>)}</div>
@@ -384,7 +386,7 @@ export default function App() {
         .select('id,title,details,starts_at').eq('family_id', cloud.family.id).order('starts_at')
       if (eventError) throw eventError
       const { data: list, error: listError } = await cloud.client.from('shopping_lists')
-        .select('id').eq('family_id', cloud.family.id).eq('status', 'active').maybeSingle()
+        .select('id').eq('family_id', cloud.family.id).eq('status', 'active').order('created_at', { ascending: false }).limit(1).maybeSingle()
       if (listError) throw listError
       const itemRows = list
         ? await cloud.client.from('shopping_list_items').select('id,name,quantity,is_checked')
@@ -458,9 +460,14 @@ export default function App() {
       void (async () => {
         let listId = shoppingListId
         if (!listId) {
-          const { data: list, error } = await cloud.client.from('shopping_lists').insert({ family_id: cloud.family.id, name: 'Domáci nákup' }).select('id').single()
-          if (error) throw error
-          listId = list.id
+          const existing = await cloud.client.from('shopping_lists').select('id').eq('family_id', cloud.family.id).eq('status', 'active').order('created_at', { ascending: false }).limit(1).maybeSingle()
+          if (existing.error) throw existing.error
+          if (existing.data) listId = existing.data.id
+          else {
+            const { data: list, error } = await cloud.client.from('shopping_lists').insert({ family_id: cloud.family.id, name: 'Domáci nákup' }).select('id').single()
+            if (error) throw error
+            listId = list.id
+          }
           setShoppingListId(listId)
         }
         const { data, error } = await cloud.client.from('shopping_list_items')
@@ -511,6 +518,16 @@ export default function App() {
       return
     }
     setDemoState((current) => ({ ...current, events: current.events.filter((event) => event.id !== id) }))
+  }
+  const refreshCalendarEvents = async () => {
+    if (!cloud?.family.id) return
+    const { data, error } = await cloud.client.from('calendar_events').select('id,title,details,starts_at').eq('family_id', cloud.family.id).order('starts_at')
+    if (error) { setCloudError('Kalendár sa nepodarilo obnoviť.'); return }
+    const events = (data ?? []).map((row) => {
+      const start = new Date(row.starts_at)
+      return { id: row.id, title: row.title, date: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`, time: `${String(start.getHours()).padStart(2, '0')}:${String(start.getMinutes()).padStart(2, '0')}`, note: row.details ?? '' }
+    })
+    setDemoState((current) => ({ ...current, events }))
   }
   const currentNav = ['water', 'gas', 'electricity', 'savings', 'finance', 'family', 'board', 'system-admin'].includes(route) ? 'more' : route
 
@@ -563,7 +580,7 @@ export default function App() {
           {cloudError && <p className="auth-error" role="status">{cloudError}</p>}
           {route === 'home' && <HomePage state={demoState} onTaskToggle={toggleTask} onShoppingToggle={toggleShoppingItem} onNavigate={navigate} shared={Boolean(cloud)} />}
           {route === 'map' && <PrivateMapPage />}
-          {route === 'calendar' && <><CalendarPage events={demoState.events} onAdd={addEvent} onRemove={removeEvent} shared={Boolean(cloud)} /><TaskPlanner /></>}
+          {route === 'calendar' && <><CalendarPage events={demoState.events} onAdd={addEvent} onRemove={removeEvent} shared={Boolean(cloud)} onEventsChanged={() => void refreshCalendarEvents()} /><TaskPlanner /></>}
           {route === 'shopping' && (cloud ? <SharedShoppingPage /> : <ShoppingPage state={demoState} onToggle={toggleShoppingItem} onAdd={addShoppingItem} onRemove={removeShoppingItem} shared={false} />)}
           {route === 'more' && <MorePage onNavigate={navigate} />}
           {route === 'board' && <FamilyBoard />}
@@ -579,3 +596,4 @@ export default function App() {
     </div>
   )
 }
+
