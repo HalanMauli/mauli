@@ -3,7 +3,7 @@ import { useCloudSession } from '../components/CloudGate'
 
 type Utility = 'water' | 'gas' | 'electricity'
 type Meter = { id: string; name: string; utility_type: Utility; unit: string; status: string }
-type Reading = { id: string; meter_id: string; value: number; unit: string; read_at: string; entry_method: string }
+type Reading = { id: string; meter_id: string; value: number; unit: string; read_at: string; entry_method: string; photo_file_id?: string | null }
 type Tariff = { meter_id: string; valid_from: string; unit_rate: number }
 type DemoData = { meters: Meter[]; readings: Reading[]; tariffs: Tariff[] }
 type Region = { x: number; y: number; width: number; height: number }
@@ -14,6 +14,13 @@ const kinds: { id: Utility; label: string; unit: string; icon: string }[] = [
   { id: 'gas', label: 'Plyn', unit: 'm³', icon: '♨' },
   { id: 'water', label: 'Voda', unit: 'm³', icon: '≈' },
 ]
+const databaseUnit = (unit: string) => unit === 'm³' ? 'm3' : unit
+const displayUnit = (unit: string) => unit === 'm3' ? 'm³' : unit
+function errorText(error: unknown) {
+  if (error instanceof Error) return error.message
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message
+  return 'Neznáma chyba databázy.'
+}
 function demoRead(): DemoData {
   try { return JSON.parse(localStorage.getItem(demoKey) ?? '{"meters":[],"readings":[],"tariffs":[]}') as DemoData }
   catch { return { meters: [], readings: [], tariffs: [] } }
@@ -90,6 +97,7 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
   const [photoSize, setPhotoSize] = useState<{ width: number; height: number } | null>(null)
   const [region, setRegion] = useState<Region | null>(null)
   const [candidateWords, setCandidateWords] = useState<NumericCandidate[]>([])
+  const [recognizedValues, setRecognizedValues] = useState<{ text: string; confidence: number }[]>([])
   const [dragAnchor, setDragAnchor] = useState<{ x: number; y: number } | null>(null)
   const [ocrText, setOcrText] = useState('')
 
@@ -102,7 +110,7 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
       if (metersError) throw metersError
       const ids = (meters ?? []).map((meter) => meter.id)
       const [readingsResult, tariffsResult] = ids.length ? await Promise.all([
-        cloud.client.from('meter_readings').select('id,meter_id,value,unit,read_at,entry_method').eq('family_id', cloud.family.id).in('meter_id', ids).order('read_at'),
+        cloud.client.from('meter_readings').select('id,meter_id,value,unit,read_at,entry_method,photo_file_id').eq('family_id', cloud.family.id).in('meter_id', ids).order('read_at'),
         cloud.client.from('utility_tariffs').select('meter_id,valid_from,unit_rate').eq('family_id', cloud.family.id).in('meter_id', ids).order('valid_from'),
       ]) : [{ data: [], error: null }, { data: [], error: null }]
       if (readingsResult.error) throw readingsResult.error
@@ -142,7 +150,7 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
             if (result.error) throw result.error
             property = result.data
           }
-          const result = await cloud.client.from('meters').insert({ family_id: cloud.family.id, property_id: property.id, name, utility_type: utility, unit: kind.unit }).select('id,name,utility_type,unit,status').single()
+           const result = await cloud.client.from('meters').insert({ family_id: cloud.family.id, property_id: property.id, name, utility_type: utility, unit: databaseUnit(kind.unit) }).select('id,name,utility_type,unit,status').single()
           if (result.error) throw result.error
           selectedMeter = result.data as Meter
         } else {
@@ -159,15 +167,15 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
         if (metadata.error) { await cloud.client.storage.from('family-private').remove([path]); throw metadata.error }
         storedFileId = metadata.data.id
       }
-      const reading: Reading = { id: crypto.randomUUID(), meter_id: selectedMeter.id, value, unit: kind.unit, read_at: new Date(`${readAt}T12:00:00`).toISOString(), entry_method: ocrText ? 'ocr' : 'manual' }
+       const reading: Reading = { id: crypto.randomUUID(), meter_id: selectedMeter.id, value, unit: selectedMeter.unit, read_at: new Date(`${readAt}T12:00:00`).toISOString(), entry_method: ocrText ? 'ocr' : 'manual', photo_file_id: storedFileId }
       if (cloud) {
-        const result = await cloud.client.from('meter_readings').insert({ family_id: cloud.family.id, meter_id: selectedMeter.id, value, unit: kind.unit, read_at: new Date(`${readAt}T12:00:00`).toISOString(), entry_method: ocrText ? 'ocr' : 'manual', photo_file_id: storedFileId }).select('id,meter_id,value,unit,read_at,entry_method').single()
+         const result = await cloud.client.from('meter_readings').insert({ family_id: cloud.family.id, meter_id: selectedMeter.id, value, unit: selectedMeter.unit, read_at: new Date(`${readAt}T12:00:00`).toISOString(), entry_method: ocrText ? 'ocr' : 'manual', photo_file_id: storedFileId }).select('id,meter_id,value,unit,read_at,entry_method,photo_file_id').single()
         if (result.error) throw result.error
         reading.id = result.data.id
       }
       setData((current) => ({ ...current, meters: current.meters.some((item) => item.id === selectedMeter!.id) ? current.meters : [...current.meters, selectedMeter!], readings: [...current.readings, reading] }))
-      setMeterId(selectedMeter.id); setNotice('Odpočet je uložený a potvrdený.'); setPhoto(null); setPhotoUrl(''); setPhotoSize(null); setRegion(null); setCandidateWords([]); setOcrText(''); form.reset()
-    } catch { setError('Odpočet sa nepodarilo uložiť. Skontroluj, či je Storage bucket a rodinné oprávnenia nastavené.') }
+      setMeterId(selectedMeter.id); setNotice('Odpočet je uložený a potvrdený.'); setPhoto(null); setPhotoUrl(''); setPhotoSize(null); setRegion(null); setCandidateWords([]); setRecognizedValues([]); setOcrText(''); form.reset()
+     } catch (err) { setError(`Odpočet sa nepodarilo uložiť: ${errorText(err)}`) }
     finally { setBusy(false) }
   }
 
@@ -179,10 +187,55 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
       let { data: property, error: propertyError } = await cloud.client.from('properties').select('id').eq('family_id', cloud.family.id).limit(1).maybeSingle()
       if (propertyError) throw propertyError
       if (!property) { const result = await cloud.client.from('properties').insert({ family_id: cloud.family.id, name: 'Domov', property_type: 'house' }).select('id').single(); if (result.error) throw result.error; property = result.data }
-      const result = await cloud.client.from('meters').insert({ family_id: cloud.family.id, property_id: property.id, name, utility_type: utility, unit: kind.unit }).select('id,name,utility_type,unit,status').single()
+       const result = await cloud.client.from('meters').insert({ family_id: cloud.family.id, property_id: property.id, name, utility_type: utility, unit: databaseUnit(kind.unit) }).select('id,name,utility_type,unit,status').single()
       if (result.error) throw result.error
       setData((current) => ({ ...current, meters: [...current.meters, result.data as Meter] })); setMeterId(result.data.id); form.reset()
-    } catch { setError('Merač sa nepodarilo pridať. Skontroluj oprávnenie na vytváranie nehnuteľnosti a merača.') }
+     } catch (err) { setError(`Merač sa nepodarilo pridať: ${errorText(err)}`) }
+    finally { setBusy(false) }
+  }
+
+  const deleteReading = async (reading: Reading) => {
+    if (!window.confirm(`Naozaj vymazať odpočet ${Number(reading.value).toLocaleString('sk-SK')} ${displayUnit(reading.unit)} z ${shortDate(reading.read_at)}?`)) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      if (cloud) {
+        const removed = await cloud.client.from('meter_readings').delete().eq('family_id', cloud.family.id).eq('id', reading.id).select('id').single()
+        if (removed.error) throw removed.error
+      }
+      setData((current) => ({ ...current, readings: current.readings.filter((item) => item.id !== reading.id) }))
+      let cleanupNote = ''
+      if (cloud && reading.photo_file_id) {
+        const file = await cloud.client.from('stored_files').select('object_path').eq('family_id', cloud.family.id).eq('id', reading.photo_file_id).maybeSingle()
+        if (file.error) cleanupNote = ' Fotografia zostala v súkromnom úložisku a treba ju neskôr upratať.'
+        else if (file.data?.object_path) {
+          const object = await cloud.client.storage.from('family-private').remove([file.data.object_path])
+          if (object.error) cleanupNote = ' Fotografia zostala v súkromnom úložisku a treba ju neskôr upratať.'
+          else {
+            const metadata = await cloud.client.from('stored_files').delete().eq('family_id', cloud.family.id).eq('id', reading.photo_file_id)
+            if (metadata.error) cleanupNote = ' Záznam fotky zostal v úložisku a treba ho neskôr upratať.'
+          }
+        }
+      }
+      setNotice(`Odpočet bol vymazaný.${cleanupNote}`)
+    } catch (err) { setError(`Odpočet sa nepodarilo vymazať: ${errorText(err)}`) }
+    finally { setBusy(false) }
+  }
+
+  const deleteMeter = async () => {
+    if (!meter) return
+    const meterReadings = data.readings.filter((item) => item.meter_id === meter.id)
+    if (meterReadings.length) { setError(`Merač má ${meterReadings.length} odpočtov. Najprv vymaž jednotlivé odpočty.`); return }
+    if (!window.confirm(`Naozaj vymazať merač „${meter.name}“? Jeho tarify budú vymazané spolu s ním.`)) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      if (cloud) {
+        const removed = await cloud.client.from('meters').delete().eq('family_id', cloud.family.id).eq('id', meter.id).select('id').single()
+        if (removed.error) throw removed.error
+      }
+      const nextMeterId = data.meters.find((item) => item.id !== meter.id)?.id ?? ''
+      setData((current) => ({ ...current, meters: current.meters.filter((item) => item.id !== meter.id), tariffs: current.tariffs.filter((item) => item.meter_id !== meter.id) }))
+      setMeterId(nextMeterId); setNotice(`Merač „${meter.name}“ bol vymazaný.`)
+    } catch (err) { setError(`Merač sa nepodarilo vymazať: ${errorText(err)}`) }
     finally { setBusy(false) }
   }
 
@@ -200,7 +253,7 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
   }
 
   const readPhoto = async (file: File | null) => {
-    setPhoto(file); setOcrText(''); setCandidateWords([]); setPhotoSize(null); setRegion(null); setError(''); setNotice('')
+    setPhoto(file); setOcrText(''); setRecognizedValues([]); setCandidateWords([]); setPhotoSize(null); setRegion(null); setError(''); setNotice('')
     if (!file) { setPhotoUrl(''); return }
     const nextUrl = URL.createObjectURL(file)
     setPhotoUrl(nextUrl)
@@ -254,11 +307,21 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
     let worker: Awaited<ReturnType<typeof createNumericOcrWorker>>['worker'] | undefined
     try {
       const image = new Image(); image.src = photoUrl; await image.decode()
-      const sourceX = Math.round(region.x * image.naturalWidth)
-      const sourceY = Math.round(region.y * image.naturalHeight)
-      const sourceWidth = Math.max(1, Math.round(region.width * image.naturalWidth))
-      const sourceHeight = Math.max(1, Math.round(region.height * image.naturalHeight))
-      const scale = Math.min(4, Math.max(1, 1800 / Math.max(sourceWidth, sourceHeight)))
+      const selectedX = Math.round(region.x * image.naturalWidth)
+      const selectedY = Math.round(region.y * image.naturalHeight)
+      const selectedWidth = Math.max(1, Math.round(region.width * image.naturalWidth))
+      const selectedHeight = Math.max(1, Math.round(region.height * image.naturalHeight))
+      // Hand-drawn selections are often tight around the digits. Extra margin prevents
+      // clipping the first/last glyph and gives Tesseract enough line context.
+      const marginX = Math.max(12, Math.round(selectedWidth * .12))
+      const marginY = Math.max(12, Math.round(selectedHeight * .28))
+      const sourceX = Math.max(0, selectedX - marginX)
+      const sourceY = Math.max(0, selectedY - marginY)
+      const sourceRight = Math.min(image.naturalWidth, selectedX + selectedWidth + marginX)
+      const sourceBottom = Math.min(image.naturalHeight, selectedY + selectedHeight + marginY)
+      const sourceWidth = Math.max(1, sourceRight - sourceX)
+      const sourceHeight = Math.max(1, sourceBottom - sourceY)
+      const scale = Math.min(5, Math.max(1.5, 2200 / Math.max(sourceWidth, sourceHeight)))
       const canvas = document.createElement('canvas')
       canvas.width = Math.round(sourceWidth * scale); canvas.height = Math.round(sourceHeight * scale)
       const context = canvas.getContext('2d')
@@ -277,12 +340,21 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
           results.push({ text: result.data.text.trim(), confidence: result.data.confidence })
         }
       }
-      const clean = (value: string) => value.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/[^\d.,\s]/g, '').replace(/\s+/g, ' ').trim()
-      const raw = results.map((item) => ({ ...item, text: clean(item.text) })).filter((item) => (item.text.match(/\d/g)?.length ?? 0) >= 2).sort((a, b) => b.confidence + Math.min(b.text.length, 12) * 2 - (a.confidence + Math.min(a.text.length, 12) * 2))[0]?.text ?? ''
+      const clean = (value: string) => value.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/[^\d.,\s]/g, '').replace(/(?<=\d)\s+(?=\d)/g, '').trim()
+      const candidates = results.map((item) => {
+        const text = clean(item.text)
+        const runs = text.match(/\d+(?:[.,]\d+)?/g) ?? []
+        return { text: runs.sort((a, b) => b.replace(/\D/g, '').length - a.replace(/\D/g, '').length)[0] ?? '', confidence: item.confidence }
+      }).filter((item) => (item.text.match(/\d/g)?.length ?? 0) >= 2)
+      const counts = new Map<string, number>()
+      candidates.forEach((item) => counts.set(item.text, (counts.get(item.text) ?? 0) + 1))
+      const ranked = [...new Map(candidates.map((item) => [item.text, { ...item, confidence: Math.max(...candidates.filter((other) => other.text === item.text).map((other) => other.confidence)), votes: counts.get(item.text) ?? 1 }])).values()]
+        .sort((a, b) => (b.text.replace(/\D/g, '').length * 3 + b.confidence + b.votes * 5) - (a.text.replace(/\D/g, '').length * 3 + a.confidence + a.votes * 5))
+      const raw = ranked[0]?.text ?? ''
+      setRecognizedValues(ranked.slice(0, 5).map(({ text, confidence }) => ({ text, confidence })))
       setOcrText(raw)
-      const match = raw.match(/\d[\d\s]*[.,]?\s*\d*/)
-      if (match) { const input = document.querySelector<HTMLInputElement>('input[name="value"]'); if (input) input.value = match[0].replace(/\s/g, '').replace(',', '.') }
-      setNotice(raw ? `Návrh z označeného výrezu: „${raw}“. Skontroluj číslo a potvrď odpočet.` : 'V označenom výreze sa číslo nepodarilo prečítať. Skús výrez zväčšiť alebo ho označ znova.')
+      if (raw) { const input = document.querySelector<HTMLInputElement>('input[name="value"]'); if (input) input.value = raw.replace(',', '.') }
+      setNotice(raw ? `Návrh z označeného výrezu: „${raw}“. Vyber úplné číslo a pred uložením ho skontroluj.` : 'V označenom výreze sa číslo nepodarilo prečítať. Skús označiť aj okraj displeja alebo vyber inú nájdenú oblasť.')
     } catch { setError('OCR výrezu zlyhalo. Skús označiť menšiu a ostrejšiu oblasť s číslicami.') }
     finally { await worker?.terminate(); setOcrBusy(false) }
   }
@@ -299,7 +371,7 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
   const moveRegionSelection = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragAnchor || !photoSize) return
     const point = pointInPreview(event)
-    setRegion(normalizedRegion(dragAnchor.x * photoSize.width, dragAnchor.y * photoSize.height, point.x * photoSize.width, point.y * photoSize.height, photoSize.width, photoSize.height, 0))
+    setRegion(normalizedRegion(dragAnchor.x * photoSize.width, dragAnchor.y * photoSize.height, point.x * photoSize.width, point.y * photoSize.height, photoSize.width, photoSize.height, 0.012))
   }
   const finishRegionSelection = () => setDragAnchor(null)
 
@@ -308,12 +380,12 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
     {error && <p className="auth-error" role="alert">{error}</p>}{notice && <p className="notice-message" role="status">{notice}</p>}
     <div className="utility-layout">
       <section className="card page-card utility-main">
-        <div className="section-heading"><h2>{kind.icon} {kind.label}</h2><select aria-label="Vybrať merač" value={meter?.id ?? ''} onChange={(event) => setMeterId(event.target.value)} disabled={!data.meters.length}><option value="">{data.meters.length ? 'Vybrať merač' : 'Zatiaľ bez merača'}</option>{data.meters.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
+        <div className="section-heading"><h2>{kind.icon} {kind.label}</h2><div className="meter-picker"><select aria-label="Vybrať merač" value={meter?.id ?? ''} onChange={(event) => setMeterId(event.target.value)} disabled={!data.meters.length}><option value="">{data.meters.length ? 'Vybrať merač' : 'Zatiaľ bez merača'}</option>{data.meters.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select>{meter && <button type="button" className="text-button danger-text" onClick={() => void deleteMeter()} disabled={busy}>Vymazať merač</button>}</div></div>
         <div className="utility-stat-grid"><article><small>Posledný odpočet</small><strong>{last ? `${Number(last.value).toLocaleString('sk-SK')} ${kind.unit}` : '—'}</strong><span>{last ? shortDate(last.read_at) : 'Zadaj prvú hodnotu'}</span></article><article><small>Posledné obdobie</small><strong>{deltas.length ? `${deltas.at(-1)!.toLocaleString('sk-SK')} ${kind.unit}` : '—'}</strong><span>{cost === null ? 'Pridaj tarifu na odhad nákladov' : `približne ${cost.toLocaleString('sk-SK', { style: 'currency', currency: 'EUR' })}`}</span></article></div>
         <h3>Spotreba medzi odpočtami</h3>
         {deltas.length > 1 ? <div className="utility-chart"><svg viewBox="0 0 620 190" role="img" aria-label={`Graf spotreby ${kind.label.toLowerCase()}`}><path d={path} fill="none" stroke="#71845d" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{deltas.map((value, index) => <circle key={`${index}-${value}`} cx={12 + index * 596 / Math.max(deltas.length - 1, 1)} cy={178 - (value - Math.min(...deltas)) / (Math.max(...deltas) - Math.min(...deltas) || 1) * 162} r="4" fill="#526647" />)}</svg><div className="chart-dates">{readings.slice(1).map((item) => <span key={item.id}>{shortDate(item.read_at)}</span>)}</div></div> : <p className="empty-note">Graf sa zobrazí po zadaní aspoň troch odpočtov.</p>}
         <h3>História odpočtov</h3>
-        {readings.slice().reverse().length ? <ul className="managed-list">{readings.slice().reverse().map((item) => <li className="managed-row" key={item.id}><div className="managed-date"><strong>{shortDate(item.read_at)}</strong><span>{item.entry_method === 'ocr' ? 'OCR · potvrdené' : 'Ručne'}</span></div><div className="managed-copy"><strong>{Number(item.value).toLocaleString('sk-SK')} {item.unit}</strong></div></li>)}</ul> : <p className="empty-note">Zatiaľ nie sú uložené odpočty.</p>}
+        {readings.slice().reverse().length ? <ul className="managed-list">{readings.slice().reverse().map((item) => <li className="managed-row" key={item.id}><div className="managed-date"><strong>{shortDate(item.read_at)}</strong><span>{item.entry_method === 'ocr' ? 'OCR · potvrdené' : 'Ručne'}</span></div><div className="managed-copy"><strong>{Number(item.value).toLocaleString('sk-SK')} {displayUnit(item.unit)}</strong></div><button type="button" className="text-button danger-text reading-delete" onClick={() => void deleteReading(item)} disabled={busy}>Vymazať</button></li>)}</ul> : <p className="empty-note">Zatiaľ nie sú uložené odpočty.</p>}
       </section>
       <div className="utility-aside">
         {!meter && <form className="card form-card" onSubmit={addMeter}><h2>Pridať merač</h2><p className="card-subtitle">Merač sa pripojí k domu v rodinnom priestore.</p><label>Názov<input name="name" placeholder={`Napríklad ${kind.label.toLowerCase()} · hlavný merač`} maxLength={120} required /></label><button className="primary-button" disabled={busy}>{busy ? 'Ukladám…' : 'Vytvoriť merač'}</button></form>}
@@ -336,6 +408,7 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
               <button type="button" className="text-button" onClick={() => setRegion({ x: 0, y: 0, width: 1, height: 1 })}>Celá fotka</button>
             </div>
             {candidateWords.length > 0 && <div className="ocr-candidates"><strong>Nájdené číselné oblasti — vyber údaj merača:</strong>{candidateWords.map((candidate) => <button key={candidate.id} type="button" className={region === candidate.region ? 'ocr-candidate ocr-candidate--active' : 'ocr-candidate'} onClick={() => setRegion(candidate.region)}>{candidate.text}<small>{Math.round(candidate.confidence)} %</small></button>)}</div>}
+            {recognizedValues.length > 1 && <div className="ocr-candidates"><strong>Možné odpočty — vyber celý správny údaj:</strong>{recognizedValues.map((candidate) => <button key={`${candidate.text}-${candidate.confidence}`} type="button" className={ocrText === candidate.text ? 'ocr-candidate ocr-candidate--active' : 'ocr-candidate'} onClick={() => { setOcrText(candidate.text); const input = document.querySelector<HTMLInputElement>('input[name="value"]'); if (input) input.value = candidate.text.replace(',', '.') }}>{candidate.text}<small>{Math.round(candidate.confidence)} %</small></button>)}</div>}
           </div>}
           {ocrText && <p className="ocr-result"><strong>Rozpoznaný výrez:</strong> {ocrText}<br /><small>Rozpoznanie je návrh. Pred uložením skontroluj hodnotu merača.</small></p>}
           <button className="primary-button" disabled={busy || ocrBusy}>{busy ? 'Ukladám…' : ocrBusy ? 'Spracúvam fotografiu…' : 'Potvrdiť a uložiť odpočet'}</button>

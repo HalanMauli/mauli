@@ -366,6 +366,8 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .utility-main { min-width: 0; }
 .utility-main h3 { margin: 22px 0 12px; color: #454b40; font-size: 13px; }
 .utility-main .section-heading select, .form-card select { min-height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: white; color: var(--ink); font: inherit; font-size: 11px; }
+.meter-picker { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.reading-delete { margin-left: auto; }
 .utility-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0 18px; }
 .utility-stat-grid article { display: grid; gap: 7px; padding: 14px; border: 1px solid #eff0e9; border-radius: 11px; background: #fafbf8; }
 .utility-stat-grid small, .utility-stat-grid span { color: var(--muted); font-size: 10px; }
@@ -393,6 +395,21 @@ h1, h2 { font-family: 'Segoe UI', sans-serif; }
 .ocr-candidate { display: inline-flex; align-items: center; gap: 7px; padding: 7px 9px; border: 1px solid #dfe4d8; border-radius: 7px; background: white; color: #394b35; cursor: pointer; font-size: 11px; font-weight: 700; }
 .ocr-candidate small { color: var(--muted); font-size: 9px; }
 .ocr-candidate--active { border-color: #83966d; background: #edf1e8; }
+.role-form-actions, .role-list-actions, .plan-view-controls, .map-marker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.role-list-info { display: grid; flex: 1; min-width: 120px; gap: 4px; }
+.role-list-actions { justify-content: flex-end; }
+.plan-view-controls { margin: 12px 0; }
+.plan-view-controls > span { min-width: 48px; color: var(--muted); font-size: 11px; text-align: center; }
+.plan-pan-active { background: var(--green-soft); color: var(--green-dark); }
+.plan-image-wrap--pan { cursor: grab; touch-action: none; }
+.plan-image-wrap--pan:active { cursor: grabbing; }
+.plan-image-zoom { position: relative; width: 100%; transform-origin: center center; transition: transform 120ms ease-out; }
+.plan-marker { z-index: 1; cursor: pointer; }
+.plan-marker--selected { z-index: 2; background: #a45b31; box-shadow: 0 0 0 3px #fff8, 0 2px 9px #0005; }
+.map-marker-select { padding: 4px 0; border: 0; background: transparent; color: var(--green-dark); cursor: pointer; font: inherit; font-size: 11px; font-weight: 700; text-align: left; }
+.map-marker-row--selected { background: #f5f7f1; }
+.map-marker-actions { grid-column: 1 / -1; justify-content: flex-end; }
+.selected-marker-note { padding: 8px; border-radius: 7px; background: #f4f6ef; color: #59614e; font-size: 10px; }
 .secondary-button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; padding: 0 14px; border: 1px solid #dfe4d8; border-radius: 9px; background: #f9faf7; color: #4b5c42; cursor: pointer; font-size: 11px; font-weight: 700; text-decoration: none; }
 .secondary-button:hover { background: #edf1e8; }
 .floor-tabs { display: flex; gap: 8px; margin: 0 0 14px; }

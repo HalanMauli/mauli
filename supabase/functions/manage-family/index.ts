@@ -41,6 +41,7 @@ Deno.serve(async (req) => {
     if (action === "list") {
       await requirePermission("family_members", "read");
       await requirePermission("permission_groups", "read");
+      await seedDefaultRoles(admin, familyId);
       const [{ data: members, error: membersError }, { data: groups, error: groupsError }, { data: rules, error: rulesError }, { data: assignments, error: assignmentsError }] = await Promise.all([
         admin.from("family_members").select("id,user_id,status,joined_at").eq("family_id", familyId).order("joined_at"),
         admin.from("permission_groups").select("id,name,is_system").eq("family_id", familyId).order("name"),
@@ -93,6 +94,38 @@ Deno.serve(async (req) => {
       return response({ group }, 200, headers);
     }
 
+    if (action === "edit-role") {
+      await requirePermission("permission_groups", "update");
+      const groupId = String(body.groupId ?? "");
+      const name = String(body.name ?? "").trim();
+      const permissions = cleanPermissions(body.permissions);
+      if (!name || name.length > 80) return response({ error: "Názov roly musí mať 1 až 80 znakov." }, 400, headers);
+      const { data: group, error: groupError } = await admin.from("permission_groups").select("id,is_system").eq("family_id", familyId).eq("id", groupId).maybeSingle();
+      if (groupError || !group || group.is_system) throw new Error("Systémovú rolu Správca (majiteľ) nemožno upraviť.");
+      const { error: updateError } = await admin.from("permission_groups").update({ name }).eq("family_id", familyId).eq("id", groupId);
+      if (updateError) throw updateError;
+      const { error: clearError } = await admin.from("permission_group_rules").delete().eq("family_id", familyId).eq("group_id", groupId);
+      if (clearError) throw clearError;
+      if (permissions.length) {
+        const { error } = await admin.from("permission_group_rules").insert(permissions.map((item) => ({ family_id: familyId, group_id: groupId, ...item })));
+        if (error) throw error;
+      }
+      return response({ ok: true }, 200, headers);
+    }
+
+    if (action === "delete-role") {
+      await requirePermission("permission_groups", "delete");
+      const groupId = String(body.groupId ?? "");
+      const { data: group, error: groupError } = await admin.from("permission_groups").select("id,is_system").eq("family_id", familyId).eq("id", groupId).maybeSingle();
+      if (groupError || !group || group.is_system) throw new Error("Systémovú rolu Správca (majiteľ) nemožno vymazať.");
+      const { count, error: assignmentError } = await admin.from("member_permission_groups").select("member_id", { count: "exact", head: true }).eq("family_id", familyId).eq("group_id", groupId);
+      if (assignmentError) throw assignmentError;
+      if (count) throw new Error("Pred vymazaním najprv priraď členov k inej role.");
+      const { error } = await admin.from("permission_groups").delete().eq("family_id", familyId).eq("id", groupId);
+      if (error) throw error;
+      return response({ ok: true }, 200, headers);
+    }
+
     if (action === "set-role") {
       await requirePermission("family_members", "update");
       await requirePermission("permission_groups", "update");
@@ -135,5 +168,32 @@ Deno.serve(async (req) => {
 
 function response(data: unknown, status: number, headers: HeadersInit) {
   return new Response(JSON.stringify(data), { status, headers: { ...headers, "Content-Type": "application/json" } });
+}
+
+function cleanPermissions(value: unknown): { module_key: string; operation: Operation }[] {
+  const permissions = Array.isArray(value) ? value as { module_key: string; operation: Operation }[] : [];
+  return [...new Map(permissions.filter((item) => modules.includes(item.module_key as typeof modules[number]) && ["read", "create", "update", "delete"].includes(item.operation)).map((item) => [`${item.module_key}:${item.operation}`, item])).values()];
+}
+
+async function seedDefaultRoles(admin: ReturnType<typeof createClient>, familyId: string) {
+  const allModules = [...modules];
+  const childModules = allModules.filter((key) => !["finance_expenses", "finance_income", "savings", "family_settings", "family_members", "permission_groups"].includes(key));
+  const presets = [
+    { name: "Správca", modules: allModules, operations: ["read", "create", "update", "delete"] as Operation[] },
+    { name: "Dieťa", modules: childModules, operations: ["read", "create", "update", "delete"] as Operation[] },
+    { name: "Len prezeranie", modules: allModules, operations: ["read"] as Operation[] },
+  ];
+  for (const preset of presets) {
+    const { data: existing, error: lookupError } = await admin.from("permission_groups").select("id").eq("family_id", familyId).eq("name", preset.name).maybeSingle();
+    if (lookupError) throw lookupError;
+    if (existing) continue;
+    const { data: group, error: createError } = await admin.from("permission_groups").insert({ family_id: familyId, name: preset.name, is_system: false }).select("id").single();
+    if (createError) {
+      if (createError.code === "23505") continue;
+      throw createError;
+    }
+    const rules = preset.modules.flatMap((module_key) => preset.operations.map((operation) => ({ family_id: familyId, group_id: group.id, module_key, operation })));
+    if (rules.length) { const { error } = await admin.from("permission_group_rules").insert(rules); if (error) throw error; }
+  }
 }
 

@@ -25,7 +25,7 @@
 - [x] Odfotenie merača z mobilu a lokálne OCR s potvrdením odpočtu
 - [x] Opakované denné a týždenné úlohy s oddelenými výskytmi
 - [x] Nahratie pôdorysov 1. NP a 2. NP do súkromného Storage a interaktívne body
-- [ ] Pozývanie ďalších členov a nastavenie oprávnení z používateľského rozhrania
+- [x] Pozývanie ďalších členov a nastavenie oprávnení z používateľského rozhrania
 - [ ] Financie, sporenie, sklad, zariadenia, vozidlá, záhrada, recepty a dokumenty
 - [ ] Bezpečnostné a mobilné testy s vytvorenými účtami a reálnymi fotografiami meračov
 
