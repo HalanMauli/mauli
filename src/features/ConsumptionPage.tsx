@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useCloudSession } from '../components/CloudGate'
 
 type Utility = 'water' | 'gas' | 'electricity'
@@ -26,6 +26,32 @@ function demoRead(): DemoData {
   catch { return { meters: [], readings: [], tariffs: [] } }
 }
 function shortDate(value: string) { return new Date(value).toLocaleDateString('sk-SK', { day: 'numeric', month: 'short', year: 'numeric' }) }
+function csvCell(value: string) { return `"${value.replace(/"/g, '""')}"` }
+function downloadCsv(filename: string, rows: string[][]) {
+  const content = `\uFEFF${rows.map((row) => row.map(csvCell).join(';')).join('\r\n')}`
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url)
+}
+function parseCsvLine(line: string, delimiter: string) {
+  const cells: string[] = []; let cell = ''; let quoted = false
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i]
+    if (char === '"' && quoted && line[i + 1] === '"') { cell += '"'; i++ }
+    else if (char === '"') quoted = !quoted
+    else if (char === delimiter && !quoted) { cells.push(cell.trim()); cell = '' }
+    else cell += char
+  }
+  if (quoted) throw new Error('CSV obsahuje neukončenú úvodzovku.')
+  cells.push(cell.trim()); return cells
+}
+function csvDate(value: string) {
+  const text = value.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return new Date(`${text}T12:00:00`).toISOString()
+  const sk = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/)
+  const date = sk ? new Date(Number(sk[3]), Number(sk[2]) - 1, Number(sk[1]), Number(sk[4] ?? 12), Number(sk[5] ?? 0), Number(sk[6] ?? 0)) : new Date(text)
+  if (!Number.isFinite(date.getTime())) throw new Error(`Neplatný dátum alebo čas „${text}“.`)
+  return date.toISOString()
+}
 function chartPoints(readings: Reading[], width = 620, height = 190) {
   if (!readings.length) return []
   const values = readings.map((reading) => Number(reading.value))
@@ -395,6 +421,65 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
   }
   const finishRegionSelection = () => setDragAnchor(null)
 
+  const exportReadings = () => {
+    if (!meter) return
+    downloadCsv(`mauli-odpocty-${meter.name.trim().replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-|-$/g, '') || 'merac'}.csv`, [
+      ['Dátum a čas', 'Hodnota'],
+      ...readings.map((item) => [new Date(item.read_at).toISOString(), String(Number(item.value))]),
+    ])
+    setNotice(`Exportovalo sa ${readings.length} odpočtov.`); setError('')
+  }
+
+  const importReadings = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file || !meter) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const source = (await file.text()).replace(/^\uFEFF/, '')
+      const lines = source.split(/\r?\n/).filter((line) => line.trim())
+      if (lines.length < 2) throw new Error('CSV musí obsahovať hlavičku a aspoň jeden odpočet.')
+      const first = lines[0]
+      const delimiter = first.includes(';') ? ';' : first.includes('\t') ? '\t' : ','
+      let rows = lines.map((line) => parseCsvLine(line, delimiter))
+      const firstCells = rows[0].map((cell) => cell.toLocaleLowerCase('sk-SK'))
+      if (firstCells.some((cell) => /dátum|datum|čas|cas|date|time/.test(cell)) && firstCells.some((cell) => /hodnota|stav|value|reading/.test(cell))) rows = rows.slice(1)
+      if (!rows.length || rows.length > 1000) throw new Error('Importuj 1 až 1 000 riadkov s odpočtami.')
+      const parsed = rows.map((cells, index) => {
+        if (cells.length !== 2) throw new Error(`Riadok ${index + 2} musí mať presne dva stĺpce: dátum a čas, hodnota.`)
+        const valueText = cells[1].replace(/\s/g, '').replace(',', '.')
+        const value = Number(valueText)
+        if (!Number.isFinite(value) || value < 0) throw new Error(`Riadok ${index + 2} obsahuje neplatnú hodnotu.`)
+        return { read_at: csvDate(cells[0]), value }
+      }).sort((a, b) => a.read_at.localeCompare(b.read_at))
+      const existing = readings.map((item) => ({ read_at: item.read_at, value: Number(item.value) }))
+      const byTime = new Map<string, number>()
+      for (const item of existing) byTime.set(new Date(item.read_at).toISOString(), item.value)
+      const incoming: typeof parsed = []
+      for (const item of parsed) {
+        const time = new Date(item.read_at).toISOString()
+        const prior = byTime.get(time)
+        if (prior !== undefined) {
+          if (prior !== item.value) throw new Error(`Pre ${new Date(time).toLocaleString('sk-SK')} už existuje iná hodnota.`)
+          continue
+        }
+        byTime.set(time, item.value); incoming.push({ ...item, read_at: time })
+      }
+      const timeline = [...existing, ...incoming].sort((a, b) => a.read_at.localeCompare(b.read_at))
+      for (let i = 1; i < timeline.length; i++) if (timeline[i].value < timeline[i - 1].value) throw new Error(`Hodnota ${timeline[i].value} z ${new Date(timeline[i].read_at).toLocaleString('sk-SK')} je nižšia než predchádzajúci odpočet. Skontroluj poradie a hodnoty v CSV.`)
+      if (!incoming.length) { setNotice('Všetky odpočty z CSV už v tomto merači sú.'); return }
+      let inserted: Reading[]
+      if (cloud) {
+        const result = await cloud.client.from('meter_readings').insert(incoming.map((item) => ({ family_id: cloud.family.id, meter_id: meter.id, value: item.value, unit: meter.unit, read_at: item.read_at, entry_method: 'manual', photo_file_id: null }))).select('id,meter_id,value,unit,read_at,entry_method,photo_file_id')
+        if (result.error) throw result.error
+        inserted = (result.data ?? []) as Reading[]
+      } else inserted = incoming.map((item) => ({ id: crypto.randomUUID(), meter_id: meter.id, value: item.value, unit: meter.unit, read_at: item.read_at, entry_method: 'manual' }))
+      setData((current) => ({ ...current, readings: [...current.readings, ...inserted] }))
+      setNotice(`Importovalo sa ${inserted.length} odpočtov do merača „${meter.name}“.`)
+    } catch (err) { setError(`CSV sa nepodarilo importovať: ${errorText(err)}`) }
+    finally { setBusy(false) }
+  }
+
   return <>
     <header className="page-title"><div><p className="date-label">MERAČE A ODPOČTY</p><h1>Spotreba {kind.label.toLocaleLowerCase('sk-SK')}</h1><p className="welcome-copy">Odpočty, priebeh spotreby a náklady podľa zadanej tarify.</p></div><span className="demo-label">{cloud ? 'SÚKROMNÉ ÚDAJE' : 'UKÁŽKOVÝ REŽIM'}</span></header>
     {error && <p className="auth-error" role="alert">{error}</p>}{notice && <p className="notice-message" role="status">{notice}</p>}
@@ -405,7 +490,7 @@ export default function ConsumptionPage({ utility }: { utility: Utility }) {
         <h3>Stav merača v čase</h3>
         <div className="chart-range"><label>Od<input aria-label="Graf od dátumu" type="date" value={chartFrom} max={chartTo || undefined} onChange={(event) => setChartFrom(event.target.value)} /></label><label>Do<input aria-label="Graf do dátumu" type="date" value={chartTo} min={chartFrom || undefined} onChange={(event) => setChartTo(event.target.value)} /></label><button type="button" className="text-button" onClick={() => { setChartFrom(''); setChartTo('') }}>Celé obdobie</button></div>
         {points.length ? <div className="utility-chart"><svg viewBox="0 0 620 190" role="img" aria-label={`Stav merača ${kind.label.toLowerCase()} podľa dátumu`} tabIndex={0} onPointerMove={selectNearestChartPoint} onPointerDown={selectNearestChartPoint} onKeyDown={(event) => { if (event.key === 'ArrowLeft') setChartIndex((value) => Math.max(0, value - 1)); if (event.key === 'ArrowRight') setChartIndex((value) => Math.min(points.length - 1, value + 1)) }}><path d={chartPath} fill="none" stroke="#4D9BD1" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{selectedChartPoint && <line className="chart-focus-line" x1={selectedChartPoint.x} x2={selectedChartPoint.x} y1="12" y2="178" />}{points.map((point, index) => <circle key={point.reading.id} cx={point.x} cy={point.y} r={index === selectedChartIndex ? 7 : 4} fill={index === selectedChartIndex ? '#3979A5' : '#8BC5EA'} />)}</svg><div className="chart-readout" aria-live="polite">{selectedChartPoint && <><strong>{Number(selectedChartPoint.reading.value).toLocaleString('sk-SK')} {displayUnit(selectedChartPoint.reading.unit)}</strong><span>{shortDate(selectedChartPoint.reading.read_at)}</span></>}</div><label className="chart-scrubber">Posun po časovej osi<input aria-label="Posun po časovej osi" type="range" min="0" max={Math.max(points.length - 1, 0)} value={selectedChartIndex} onChange={(event) => setChartIndex(Number(event.target.value))} /></label><div className="chart-dates"><span>{shortDate(chartReadings[0].read_at)}</span>{chartReadings.length > 1 && <span>{shortDate(chartReadings.at(-1)!.read_at)}</span>}</div></div> : <p className="empty-note">{readings.length ? 'V zvolenom období nie sú odpočty.' : 'Graf sa zobrazí po zadaní odpočtov.'}</p>}
-        <h3>História odpočtov</h3>
+        <div className="section-heading"><h3>História odpočtov</h3><div className="role-list-actions"><label className="text-button">Importovať CSV<input type="file" accept=".csv,text/csv" onChange={(event) => void importReadings(event)} disabled={!meter || busy} hidden /></label><button type="button" className="text-button" onClick={exportReadings} disabled={!meter || busy || !readings.length}>Exportovať CSV</button></div></div>
         {readings.slice().reverse().length ? <ul className="managed-list">{readings.slice().reverse().map((item) => <li className="managed-row" key={item.id}><div className="managed-date"><strong>{shortDate(item.read_at)}</strong><span>{item.entry_method === 'ocr' ? 'OCR · potvrdené' : 'Ručne'}</span></div><div className="managed-copy"><strong>{Number(item.value).toLocaleString('sk-SK')} {displayUnit(item.unit)}</strong></div><button type="button" className="text-button danger-text reading-delete" onClick={() => void deleteReading(item)} disabled={busy}>Vymazať</button></li>)}</ul> : <p className="empty-note">Zatiaľ nie sú uložené odpočty.</p>}
       </section>
       <div className="utility-aside">

@@ -7,6 +7,12 @@ type RecurringExpense = { id: string; family_id: string; title: string; amount: 
 type Draft = { title: string; amount: string; category: string; spent_on: string; paid_by_member_id: string }
 type RecurringDraft = { title: string; amount: string; category: string; starts_on: string; ends_on: string; paid_by_member_id: string }
 const demoExpenseKey = 'mauli.demo.expenses.v1'
+function csvEscape(value: string) { return `"${value.replace(/"/g, '""')}"` }
+function downloadExpensesCsv(filename: string, rows: string[][]) {
+  const content = `\uFEFF${rows.map((row) => row.map(csvEscape).join(';')).join('\r\n')}`
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url)
+}
 function todayKey() { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 function dayOffsetKey(offset: number) { const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - offset); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
 function currentWeekStart() { const date = new Date(); date.setHours(0, 0, 0, 0); date.setDate(date.getDate() - ((date.getDay() + 6) % 7)); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` }
@@ -102,6 +108,13 @@ export default function FinancePage() {
   }, [reportExpenses, expenses, recurringRules, filterPeriod])
   const categoryTotals = useMemo(() => categories.map((category) => ({ category, total: periodExpenses.filter((item) => item.category === category).reduce((sum, item) => sum + Number(item.amount), 0) })).filter((item) => item.total > 0).sort((a, b) => b.total - a.total), [categories, periodExpenses])
   const filteredExpenses = filterCategory === 'all' ? periodExpenses : periodExpenses.filter((item) => item.category === filterCategory)
+  const exportExpenses = () => {
+    downloadExpensesCsv(`mauli-vydavky-${todayKey()}.csv`, [
+      ['Názov', 'Kategória', 'Dátum', 'Suma', 'Mena', 'Zaplatil/a', 'Typ'],
+      ...filteredExpenses.map((item) => [item.title, item.category, item.spent_on, Number(item.amount).toFixed(2).replace('.', ','), item.currency || 'EUR', item.paid_by_member_id ? memberById.get(item.paid_by_member_id) ?? 'Člen domácnosti' : 'Neurčené', item.is_recurring ? 'Pravidelný mesačný výdavok' : 'Jednorazový výdavok']),
+    ])
+    setNotice(`Exportovalo sa ${filteredExpenses.length} výdavkov podľa zvoleného obdobia a kategórie.`); setError('')
+  }
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -194,7 +207,7 @@ export default function FinancePage() {
       {categoryTotals.length ? <ul className="finance-category-list">{categoryTotals.map((item) => <li key={item.category}><span>{item.category}</span><strong>{money(item.total)}</strong></li>)}</ul> : <p className="empty-note">V tomto období zatiaľ nie sú zaevidované výdavky.</p>}
     </section>
     <div className="content-columns finance-content-columns">
-      <section className="card page-card"><div className="section-heading"><h2>Všetky výdavky</h2><button className="text-button" type="button" onClick={() => void load()}>Obnoviť</button></div>
+      <section className="card page-card"><div className="section-heading"><h2>Všetky výdavky</h2><div className="role-list-actions"><button className="text-button" type="button" onClick={() => void load()}>Obnoviť</button><button className="text-button" type="button" onClick={exportExpenses} disabled={loading || !filteredExpenses.length}>Exportovať CSV</button></div></div>
         <div className="finance-filters"><label>Obdobie<select value={filterPeriod} onChange={(event) => setFilterPeriod(event.target.value as PeriodFilter)}><option value="day">Dnes</option><option value="week">Tento týždeň</option><option value="month">Tento mesiac</option><option value="year">Tento rok</option><option value="all">Celé obdobie</option></select></label><label>Kategória<select value={filterCategory} onChange={(event) => setFilterCategory(event.target.value)}><option value="all">Všetky kategórie</option>{categories.map((category) => <option value={category} key={category}>{category}</option>)}</select></label></div>
         {loading ? <p className="empty-note">Načítavam výdavky…</p> : filteredExpenses.length ? <ul className="managed-list finance-expense-list">{filteredExpenses.map((item) => <li className="managed-row" key={item.id}><div className="managed-copy"><strong>{item.title}</strong><small>{item.category} · {new Date(`${item.spent_on}T12:00:00`).toLocaleDateString('sk-SK')} · {item.is_recurring ? 'Plánovaný pravidelný mesačný výdavok' : `Zaplatil/a ${item.paid_by_member_id ? memberById.get(item.paid_by_member_id) ?? 'člen domácnosti' : 'člen domácnosti'}`}</small></div><strong>{money(Number(item.amount))}</strong>{!item.is_recurring && <div className="role-list-actions"><button className="text-button" type="button" disabled={busy} onClick={() => startEdit(item)}>Upraviť</button><button className="text-button danger-text" type="button" disabled={busy} onClick={() => void remove(item)}>Vymazať</button></div>}</li>)}</ul> : <p className="empty-note">V zvolenom období a kategórii nie sú žiadne výdavky.</p>}
       </section>
