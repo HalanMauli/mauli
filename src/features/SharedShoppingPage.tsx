@@ -94,7 +94,9 @@ export default function SharedShoppingPage() {
     if (!name) return
     setBusy(true); setError(''); setNotice('')
     const { error: saveError } = await cloud.client.from('shopping_list_items').insert({ family_id: cloud.family.id, list_id: selectedList.id, name, quantity, assigned_member_id: assigned })
-    if (saveError) setError('Položku sa nepodarilo pridať. Skontroluj, či je vybraný aktívny zoznam a máš oprávnenie na pridávanie.')
+    if (saveError) setError(saveError.code === '42501'
+      ? 'Databáza odmietla uloženie položky. Skontroluj, či má tvoja rola oprávnenie pridávať položky do nákupného zoznamu.'
+      : `Položku sa nepodarilo pridať: ${saveError.message}`)
     else { form.reset(); await load(selectedList.id) }
     setBusy(false)
   }
